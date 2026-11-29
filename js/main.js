@@ -138,15 +138,15 @@
     G.humor = humor;
     const fun = (type, ctx) => humor.onEvent(type, ctx);
 
-    // audience: realistic 3D people (default), crowd photo, or off; remembered;
-    // independent of the crowd sound layer
-    const AUD_MODES = ['3d', 'photo', 'off'];
-    const AUD_LABEL = { photo: 'Audience: photo', '3d': 'Audience: 3D', off: 'Audience off' };
+    // audience: realistic 3D people (default), empty seats, or no seats at all (fastest);
+    // remembered; independent of the crowd sound layer
+    const AUD_MODES = ['3d', 'off', 'none'];
+    const AUD_LABEL = { '3d': 'Audience: 3D', off: 'Audience off', none: 'No seats' };
     const audBtn = $('audience');
     const setAudience = (mode) => {
       view.crowd.setMode(mode);
       audBtn.textContent = AUD_LABEL[mode];
-      audBtn.classList.toggle('on', mode !== 'off');
+      audBtn.classList.toggle('on', mode === '3d');
       try { localStorage.setItem('snooker.audience', mode); } catch (e) { /* ignore */ }
     };
     const nextAudience = () => setAudience(AUD_MODES[(AUD_MODES.indexOf(view.crowd.getMode()) + 1) % AUD_MODES.length]);
@@ -175,18 +175,6 @@
     setEffects(savedFx !== '0');
     fxBtn.addEventListener('click', () => setEffects(!post.enabled));
 
-    // humour (quips, the moth, phones in the crowd) on/off, remembered
-    const funBtn = $('fun');
-    const setFun = (on) => {
-      humor.setEnabled(on);
-      funBtn.textContent = on ? 'Fun on' : 'Fun off';
-      funBtn.classList.toggle('on', on);
-      try { localStorage.setItem('snooker.fun', on ? '1' : '0'); } catch (e) { /* ignore */ }
-    };
-    let savedFun = null;
-    try { savedFun = localStorage.getItem('snooker.fun'); } catch (e) { /* ignore */ }
-    setFun(savedFun !== '0');
-    funBtn.addEventListener('click', () => setFun(!humor.isEnabled()));
     window.addEventListener('keydown', (e) => {
       if (e.key === ' ') { togglePause(); e.preventDefault(); }
       const modes = ['tv', 'hands', 'top', 'free'];
@@ -194,7 +182,6 @@
       if (['1', '2', '3', '4'].includes(e.key)) setSpeed([0.5, 1, 2, 4][Number(e.key) - 1]);
       if (e.key === 'a') nextAudience();
       if (e.key === 'e') setEffects(!post.enabled);
-      if (e.key === 'f') setFun(!humor.isEnabled());
       // backtick hides or shows the settings (matched by the physical key too, since on
       // US-International keyboards the backtick is a dead key); H the game info
       if (e.code === 'Backquote' || e.key === '`') document.body.classList.toggle('nosettings');

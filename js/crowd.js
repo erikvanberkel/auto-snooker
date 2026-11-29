@@ -45,11 +45,11 @@
     g.fillStyle = grad;
     g.fillRect(0, 0, 2048, 128);
     g.fillStyle = '#e9c46a';
-    g.font = 'bold 52px "Segoe UI", sans-serif';
+    g.font = 'bold 72px "Segoe UI", sans-serif';
     g.textBaseline = 'middle';
     g.textAlign = 'center';
     // once per half, centred, so the slogan never runs over the texture's wrap edge
-    for (const x of [512, 1536]) g.fillText('SNOOKER PRO MIRAGE CHAMPIONSHIP', x, 66, 960);
+    for (const x of [512, 1536]) g.fillText('MIRAGE PRO SNOOKER', x, 66, 960);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.RepeatWrapping;
@@ -409,6 +409,9 @@
     const Z = new THREE.Vector3(0, 0, 1);
 
     // ---------- stands, hoardings, seats ----------
+    // the tiers, chairs and audience lights, which can be taken away altogether to save work
+    const standsGroup = new THREE.Group();
+    group.add(standsGroup);
     const stepMat = new THREE.MeshStandardMaterial({ color: 0x1c1418, roughness: 0.95 });
     const hoardMat = new THREE.MeshStandardMaterial({ map: hoardingTexture(), roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0.08 });
     hoardMat.emissiveMap = hoardMat.map;
@@ -425,7 +428,7 @@
         const box = new THREE.Mesh(new THREE.BoxGeometry(st.axis === 'x' ? len : deep, h, st.axis === 'x' ? deep : len), stepMat);
         box.position.copy(n).multiplyScalar(front + deep / 2).add(new THREE.Vector3(0, floorY + h / 2, 0));
         box.receiveShadow = true;
-        group.add(box);
+        standsGroup.add(box);
         const count = Math.floor((2 * st.half) / SEAT_W);
         for (let i = 0; i < count; i++) {
           if (i % 9 === 4) continue; // aisles
@@ -467,7 +470,7 @@
       m.compose(s.pos.clone().addScaledVector(s.fwd, -0.22).add(new THREE.Vector3(0, 0.72, 0)), q, one);
       backIM.setMatrixAt(i, m);
     });
-    group.add(seatIM, backIM);
+    standsGroup.add(seatIM, backIM);
 
     // ---------- spectators: geometry ----------
     const people = seats.filter((s) => s.lad !== undefined || Math.random() < 0.9);
@@ -614,76 +617,6 @@
     });
 
 
-    // ---------- photo audience: real crowd photos laid along the tiers ----------
-    // Each stand gets a panel at head height over the seats, sloping with the rows, showing a
-    // crowd photo mirror-tiled along its length. Unlit (the photo carries its own light), darkened
-    // to sit below the table, and softened by the fog and depth of field.
-    const photoGroup = new THREE.Group();
-    photoGroup.visible = false;
-    group.add(photoGroup);
-    // Each photo is cropped to its band of densely packed, distant rows and repeated in BANDS
-    // strips up the stand at its true aspect ratio, so heads come out at life size.
-    const BANDS = 3;
-    const PHOTOS = {
-      dense: { url: 'textures/crowd-dense.jpg', top: 0.18, bottom: 0.55 },
-    };
-    const panels = [];
-    for (const st of STANDS) {
-      const kind = 'dense';
-      const n = st.axis === 'x' ? new THREE.Vector3(0, 0, st.sign) : new THREE.Vector3(st.sign, 0, 0);
-      let along = st.axis === 'x' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
-      const d0 = st.dist + 0.12;
-      const h0 = floorY + 0.8;
-      const d1 = st.dist + ROWS * DEPTH;
-      const h1 = floorY + BASE + (ROWS - 1) * RISE + 1.55;
-      const slope = n.clone().multiplyScalar(d1 - d0).add(new THREE.Vector3(0, h1 - h0, 0));
-      const height = slope.length();
-      slope.normalize();
-      let nrm = new THREE.Vector3().crossVectors(along, slope);
-      if (nrm.dot(n) > 0) { along = along.negate(); nrm = new THREE.Vector3().crossVectors(along, slope); } // face the table
-      const W = 2 * st.half + 0.8;
-      const mat = new THREE.MeshBasicMaterial({ color: 0x8c8078 });
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(W, height), mat);
-      panel.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, slope, nrm));
-      panel.position.copy(n).multiplyScalar((d0 + d1) / 2).add(new THREE.Vector3(0, (h0 + h1) / 2, 0));
-      photoGroup.add(panel);
-      panels.push({ kind, mat, W, height, shift: panels.length * 0.37 }); // a different slice per stand
-    }
-    const loader = new THREE.TextureLoader();
-    for (const [kind, ph] of Object.entries(PHOTOS)) {
-      loader.load(ph.url, (tex) => {
-        // stack BANDS copies of the crowd band, each slid sideways by a different amount, so the
-        // joins between repeats never line up (and nothing is mirrored)
-        const img = tex.image;
-        const bh = Math.round(img.height * (ph.bottom - ph.top));
-        const sy = img.height * ph.top;
-        const c = document.createElement('canvas');
-        c.width = img.width;
-        c.height = bh * BANDS;
-        const g = c.getContext('2d');
-        for (let k = 0; k < BANDS; k++) {
-          const shift = Math.round(((k * 0.41) % 1) * img.width);
-          const y = (BANDS - 1 - k) * bh;
-          g.drawImage(img, 0, sy, img.width, bh, -shift, y, img.width, bh);
-          g.drawImage(img, 0, sy, img.width, bh, img.width - shift, y, img.width, bh);
-        }
-        const strip = new THREE.CanvasTexture(c);
-        strip.colorSpace = THREE.SRGBColorSpace;
-        strip.wrapS = THREE.RepeatWrapping;
-        strip.anisotropy = 8;
-        const aspect = c.width / bh; // one band's aspect ratio
-        for (const pn of panels) {
-          if (pn.kind !== kind) continue;
-          const t = strip.clone();
-          t.needsUpdate = true;
-          t.repeat.set(pn.W / ((pn.height / BANDS) * aspect), 1);
-          t.offset.set(pn.shift, 0);
-          pn.mat.map = t;
-          pn.mat.needsUpdate = true;
-        }
-      });
-    }
-
     // ---------- lighting rig and house lights ----------
     const rigY = floorY + 6.2;
     const RX = 5.3;
@@ -720,7 +653,7 @@
       const l = new THREE.SpotLight(0xffe2c4, 2, 0, 0.75, 1, 1.6); // audience stays well below the table's brightness
       l.position.copy(n).multiplyScalar(st.dist - 1.2).add(new THREE.Vector3(0, floorY + 5.2, 0));
       l.target.position.copy(n).multiplyScalar(st.dist + ROWS * DEPTH * 0.5).add(new THREE.Vector3(0, floorY + 1.6, 0));
-      group.add(l, l.target);
+      standsGroup.add(l, l.target);
     }
 
     // ---------- animation ----------
@@ -913,8 +846,9 @@
       if (real) real.setMood(next);
     }
 
-    // audience style: '3d' (realistic people; the procedural spectators until those load),
-    // 'photo' (crowd photos on the tiers) or 'off'; the stands, hoardings and lights always stay
+    // audience style: '3d' (realistic people; the procedural spectators until those load), 'off'
+    // (empty seats) or 'none' (no stands, seats or audience lights); the hoardings and the
+    // lighting rig always stay
     let mode = '3d';
     function applyMode() {
       if (realGroup) realGroup.visible = mode === '3d';
@@ -922,8 +856,7 @@
       if (procedural && !visible) for (const p of P) p.armsDirty = true;
       visible = procedural;
       for (const im of personMeshes) im.visible = procedural;
-      photoGroup.visible = mode === 'photo';
-      seatIM.visible = backIM.visible = mode !== 'photo';
+      standsGroup.visible = mode !== 'none';
     }
     function setMode(next) {
       mode = next;

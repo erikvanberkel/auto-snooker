@@ -1,4 +1,4 @@
-# Snooker Pro Mirage
+# Mirage Pro Snooker
 
 A 3D snooker match between two bots, rendered in the browser with three.js. You only
 see the players' hands: a bridge hand on the cloth and a cue hand gripping the butt.
@@ -18,16 +18,15 @@ need an internet connection.
 
 Controls: `C` cycles the camera (TV / Hands / Top / Free), `Space` pauses, `1`–`4`
 set the speed (½×, 1×, 2×, 4×). `A` (or the **Audience** button) cycles the audience between
-realistic 3D people (the default), a crowd photo and off. `E` (or **Effects**) switches the
-broadcast look on or off, and `F` (or **Fun**) switches the humour on or off. These choices are
-remembered. `` ` `` (backtick) hides the settings (the buttons and the help line) and `H` hides
-the game info (score, commentary and banners); press either again to bring them back. Both
-together leave just the picture.
+realistic 3D people (the default), empty seats, and no seats at all, which also removes the
+stands and their lights for better performance. `E` (or **Effects**) switches the broadcast
+look on or off. These choices are remembered. `` ` `` (backtick) hides the settings (the
+buttons and the help line) and `H` hides the game info (score, commentary and banners); press
+either again to bring them back. Both together leave just the picture.
 
 ## Humour
 
-With **Fun** on, a dry commentator chips into the feed after hard pots, misses, fouls, in-offs,
-flukes, long safety battles, big breaks and frame wins. Now and then a moth flutters down from the
+A dry commentator chips into the feed after hard pots, misses, fouls, in-offs, flukes, long safety battles, big breaks and frame wins. Now and then a moth flutters down from the
 lights and settles on the cue ball, and play waits until it leaves. Sometimes a phone goes off in
 the crowd while a player is down on a shot, and the referee asks for phones off. Five old friends,
 "the lads", sit together in the front row of the top-end stand, and some of the jokes are about
@@ -50,8 +49,7 @@ until the cue ball is struck, then the cue ball. They breathe, shift in their se
 and chat to their neighbours, and they keep still and lean in while a player is down on a shot.
 When the crowd applauds, they clap.
 Until the models have loaded, or if they can't be loaded (for example when the page is opened
-from disk), the simpler procedural spectators fill the seats instead. The crowd photo option is a
-real audience photo, credited in [`textures/CREDITS.md`](textures/CREDITS.md).
+from disk), the simpler procedural spectators fill the seats instead.
 
 ## Sound
 
@@ -81,6 +79,7 @@ Before roughly half the shots, the player steps back from the table and chalks t
 | `js/config.js` | Table, ball and spot dimensions (12 ft table, 52.5 mm balls). |
 | `js/physics.js` | Fixed-step 2D physics: sliding/rolling friction, top/back spin (screw, stun, follow), ball and cushion collisions rewound to the exact contact point, jawed pockets. |
 | `js/rules.js` | Ball on, fouls and penalties, re-spotting, the last-black rule and the tie re-spot. Free ball, the miss rule and touching ball are not modelled. |
+| `js/pockets.js` | The pockets: cloth rolled over the slate edge, tan leather collar and tabs, knotted nets, and the notches in the table frame they hang in. |
 | `js/bot.js` | Finds pots geometrically (ghost ball, clear paths, pocket angle), estimates pot chance from aim error, then simulates power/spin variants and keeps the one that leaves the best next shot. Falls back to simulated safeties and snooker escapes. |
 | `js/hands-model.js` | Builds the hand as a signed-distance sculpture (phalanges, metacarpals, thenar/hypothenar pads, finger pads, webbing). It is meshed with surface nets, skinned to a 16-bone skeleton, and given vertex colours for palms, knuckles and creases. |
 | `js/hands.js` | Skinned hands, conforming fingernails, poses (bridge, high bridge, grip), and solvers that seat the cue in the thumb/knuckle groove and wrap the fingers round the butt. |

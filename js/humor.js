@@ -157,7 +157,6 @@
   }
 
   function create(scene, { say, referee, sound, R, ladsPos }) {
-    let enabled = true;
     let safeties = 0;
     let shotsSincePhone = 0;
     let phoneThisShot = false;
@@ -229,22 +228,20 @@
     }
 
     return {
-      setEnabled(on) { enabled = on; if (!on) { M.state = 'away'; moth.visible = false; } },
-      isEnabled: () => enabled,
       // true while the moth is on its way to, or sitting on, the cue ball: the player waits
       blocking: () => M.state === 'arrive' || M.state === 'sit',
 
       // a new shot is about to be planned
       onThink(cueBall) {
         phoneThisShot = false;
-        if (!enabled || !cueBall.on || M.state !== 'away') return;
+        if (!cueBall.on || M.state !== 'away') return;
         if (Math.random() < 0.06) startMoth(cueBall);
       },
 
       // called every frame; `down` = the player is down on the shot
       update(dt, down, crowdPos) {
         updateMoth(dt);
-        if (!enabled || !down || phoneThisShot) return;
+        if (!down || phoneThisShot) return;
         phoneThisShot = true;
         shotsSincePhone++;
         if (shotsSincePhone > 6 && Math.random() < 0.05) {
@@ -263,7 +260,6 @@
       onEvent(type, ctx = {}) {
         if (type === 'safety') safeties++;
         else if (type !== 'snookers') safeties = 0;
-        if (!enabled) return;
         let key = type;
         if (type === 'safety') {
           if (safeties < 4 || Math.random() > 0.5) return;

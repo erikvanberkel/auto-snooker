@@ -144,11 +144,21 @@
       const back2 = { x: c.p2.x + c.d2.x * (CW / (c.d2.x * c.n.x + c.d2.z * c.n.z)), z: c.p2.z + c.d2.z * (CW / (c.d2.x * c.n.x + c.d2.z * c.n.z)) };
       const sh = new THREE.Shape();
       const o = 0.003; // keep the bevel behind the physical nose line
-      sh.moveTo(c.p1.x + c.n.x * o, c.p1.z + c.n.z * o);
-      sh.lineTo(c.p2.x + c.n.x * o, c.p2.z + c.n.z * o);
+      const J = 0.022; // how far the rounding of each jaw reaches along the nose and the jaw face
+      const len = Math.hypot(c.p2.x - c.p1.x, c.p2.z - c.p1.z);
+      const ux = (c.p2.x - c.p1.x) / len;
+      const uz = (c.p2.z - c.p1.z) / len;
+      // a point `along` the nose and `into` a jaw face, measured from the jaw point p
+      const jaw = (p, along, d = { x: 0, z: 0 }, into = 0) => [
+        p.x + c.n.x * o + ux * along + d.x * into, p.z + c.n.z * o + uz * along + d.z * into,
+      ];
+      sh.moveTo(...jaw(c.p1, J));
+      sh.lineTo(...jaw(c.p2, -J));
+      sh.quadraticCurveTo(...jaw(c.p2, 0), ...jaw(c.p2, 0, c.d2, J));
       sh.lineTo(back2.x, back2.z);
       sh.lineTo(back1.x, back1.z);
-      sh.closePath();
+      sh.lineTo(...jaw(c.p1, 0, c.d1, J));
+      sh.quadraticCurveTo(...jaw(c.p1, 0), ...jaw(c.p1, J));
       const g = new THREE.ExtrudeGeometry(sh, { depth: C.CUSHION_H - 0.006, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 3 });
       g.rotateX(Math.PI / 2);
       g.translate(0, C.CUSHION_H - 0.003, 0);
@@ -175,32 +185,11 @@
     rail.receiveShadow = true;
     group.add(rail);
 
-    // pockets: leather rims, dark interiors
-    const pocketMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1, side: THREE.BackSide });
-    const leatherMat = new THREE.MeshPhysicalMaterial({ color: 0x1b1410, roughness: 0.45, clearcoat: 0.4 });
-    const bottomMat = new THREE.MeshBasicMaterial({ color: 0x020202 });
-    for (const p of S.Physics.TABLE.pockets) {
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(p.holeR, p.holeR * 0.9, 0.114, 32, 1, true), pocketMat);
-      cup.position.set(p.holeX, RAIL_TOP - 0.057, p.holeZ);
-      group.add(cup);
-      const bottom = new THREE.Mesh(new THREE.CircleGeometry(p.holeR, 32), bottomMat);
-      bottom.rotation.x = -Math.PI / 2;
-      bottom.position.set(p.holeX, -0.07, p.holeZ);
-      group.add(bottom);
-      const ang = Math.atan2(p.az, p.ax);
-      const span = p.type === 'corner' ? 3.6 : 3.2;
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(p.holeR + 0.004, 0.008, 12, 48, span), leatherMat);
-      rim.rotation.x = -Math.PI / 2;
-      rim.rotation.z = -ang - span / 2;
-      rim.position.set(p.holeX, RAIL_TOP + 0.003, p.holeZ);
-      rim.castShadow = true;
-      group.add(rim);
-    }
+    S.Pockets.build(group);
 
     // body, legs
     const bodyMat = new THREE.MeshPhysicalMaterial({ map: wood, color: 0xb08070, roughness: 0.4, clearcoat: 0.5 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2 * (Ex + RW) - 0.04, 0.2, 2 * (Ez + RW) - 0.04), bodyMat);
-    body.position.y = RAIL_TOP - 0.12 - 0.1;
+    const body = new THREE.Mesh(flatExtrude(S.Pockets.frameShape(Ex + RW - 0.02, Ez + RW - 0.02), 0.2, RAIL_TOP - 0.12), bodyMat);
     body.receiveShadow = true;
     group.add(body);
     const legPts = [];
