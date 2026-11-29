@@ -101,25 +101,26 @@
     const sndBtn = $('sound');
     const layerBtns = document.querySelectorAll('[data-layer]');
     const syncSoundUi = () => {
-      sndBtn.textContent = Sound.failed ? 'Sound unavailable' : Sound.loading ? 'Loading sound…' : Sound.on ? 'Sound on' : 'Sound off';
-      sndBtn.classList.toggle('on', Sound.on && Sound.ready);
+      sndBtn.textContent = Sound.failed ? 'Sound unavailable' : Sound.on ? 'Sound on' : 'Sound off';
+      sndBtn.classList.toggle('on', Sound.on && !Sound.failed);
+      $('soundHint').classList.toggle('show', Sound.on && !Sound.failed && !Sound.running());
       layerBtns.forEach((b) => {
         b.classList.toggle('on', Sound.layers[b.dataset.layer]);
         b.disabled = !Sound.on;
       });
     };
-    sndBtn.addEventListener('click', async () => {
-      if (!Sound.ready) {
-        const p = Sound.init();
-        syncSoundUi();
-        await p;
-        if (Sound.failed) { syncSoundUi(); return; }
-        Sound.setEnabled(true);
-      } else {
-        Sound.setEnabled(!Sound.on);
-      }
+    sndBtn.addEventListener('click', () => {
+      // while sound is on but still waiting for the first gesture, this click just starts it
+      if (Sound.on && !Sound.running()) Sound.unlock();
+      else if (!Sound.failed) Sound.setEnabled(!Sound.on);
       syncSoundUi();
     });
+    // sound is on by default: load it now, start it at the first click or key press
+    Sound.onState = syncSoundUi;
+    Sound.init().then(syncSoundUi);
+    for (const evt of ['pointerdown', 'keydown', 'touchstart']) {
+      window.addEventListener(evt, () => Sound.unlock(), { capture: true });
+    }
     layerBtns.forEach((b) => b.addEventListener('click', () => {
       Sound.setLayer(b.dataset.layer, !Sound.layers[b.dataset.layer]);
       syncSoundUi();

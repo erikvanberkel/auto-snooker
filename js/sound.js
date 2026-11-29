@@ -5,19 +5,19 @@
   const S = (globalThis.Snooker = globalThis.Snooker || {});
 
   const FILES = [
-    'clack', 'single-hit-dry', 'percussive-hits', 'potting', 'ball-ball', 'cue-strike', 'hit-and-sink',
+    'single-hit-dry', 'percussive-hits', 'potting', 'ball-ball', 'hit-and-sink',
     'chalk', 'rolling', 'cue-on-table', 'murmur', 'audience-coughs',
     'applause-small', 'applause-short', 'applause-polite', 'applause-big',
   ];
-  // [file, start s, duration s] — event positions found by onset/spectral analysis of each clip
+  // [file, start s, duration s] — event positions found by onset/spectral analysis of each clip.
+  // Every click/cue sprite must hold exactly one impact: windows that also caught a second hit
+  // were heard as an echo.
   const SPRITES = {
-    click: [
-      ['clack', 0, 0.24], ['single-hit-dry', 0, 0.08], ['ball-ball', 0.14, 0.13], ['potting', 3.17, 0.2],
-      ['percussive-hits', 10.135, 0.3], ['percussive-hits', 11.65, 0.3], ['percussive-hits', 13.17, 0.3],
-      ['percussive-hits', 14.685, 0.3], ['percussive-hits', 16.205, 0.3], ['percussive-hits', 17.72, 0.3],
-      ['percussive-hits', 19.24, 0.3],
-    ],
-    cue: [['ball-ball', 0, 0.13], ['cue-strike', 0.295, 0.16]],
+    // ball on ball: one dry recording of two billiard balls; ballHit() varies pitch, level and tone
+    click: [['single-hit-dry', 0, 0.08]],
+    // cue tip on ball: a single hit, cut before the recording's second ball contact, plus two
+    // clean hits that cueHit() plays lower and duller
+    cue: [['ball-ball', 0, 0.07], ['percussive-hits', 13.17, 0.12], ['percussive-hits', 16.205, 0.12]],
     pocket: [['potting', 4.38, 0.75], ['potting', 8.73, 0.55], ['hit-and-sink', 4.96, 0.7]],
     chalk: [['chalk', 2.75, 1.6]],
     cueDown: [['cue-on-table', 0.25, 1.9]],
@@ -34,24 +34,26 @@
 
   const Sound = {
     ctx: null, ready: false, loading: false, failed: false,
-    on: false,
+    on: true, // on by default; browsers still hold audio back until the first click or key press
     layers: { crowd: true, roll: true, referee: true },
-    buf: {}, camera: null, lastClick: null, voice: null,
+    buf: {}, camera: null, voice: null,
 
     loadPrefs() {
       try {
         const p = JSON.parse(localStorage.getItem('snooker.sound') || '{}');
         Object.assign(this.layers, p.layers || {});
+        if (typeof p.on === 'boolean') this.on = p.on;
       } catch (e) { /* ignore */ }
     },
     savePrefs() {
-      try { localStorage.setItem('snooker.sound', JSON.stringify({ layers: this.layers })); } catch (e) { /* ignore */ }
+      try { localStorage.setItem('snooker.sound', JSON.stringify({ on: this.on, layers: this.layers })); } catch (e) { /* ignore */ }
     },
 
     async init() {
       if (this.ready || this.loading) return;
       this.loading = true;
       const ctx = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
+      ctx.onstatechange = () => this.onState && this.onState();
       this.master = ctx.createGain();
       this.master.gain.value = 0;
       // gentle limiter so a busy break-off never clips
@@ -67,18 +69,6 @@
       this.crowdBus = ctx.createGain();
       this.crowdBus.gain.value = 0;
       this.crowdBus.connect(this.master);
-      // light hall reverb on the table sounds
-      const ir = ctx.createBuffer(2, ctx.sampleRate * 1.1, ctx.sampleRate);
-      for (let c = 0; c < 2; c++) {
-        const d = ir.getChannelData(c);
-        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2);
-      }
-      this.verb = ctx.createConvolver();
-      this.verb.buffer = ir;
-      const verbGain = ctx.createGain();
-      verbGain.gain.value = 0.16;
-      this.verb.connect(verbGain).connect(this.master);
-      this.sfx.connect(this.verb);
       try {
         await Promise.all(FILES.map(async (f) => {
           const r = await fetch(`sounds/${f}.mp3`);
@@ -113,7 +103,8 @@
 
     setEnabled(on) {
       this.on = on;
-      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      this.savePrefs();
+      this.unlock();
       this.apply();
       if (!on && 'speechSynthesis' in window) speechSynthesis.cancel();
     },
@@ -130,7 +121,13 @@
       this.crowdBus.gain.setTargetAtTime(this.on && this.layers.crowd ? 1 : 0, t, 0.3);
       if (!this.layers.roll) this.rollGain.gain.setTargetAtTime(0, t, 0.05);
     },
-    active() { return this.ready && this.on; },
+    // Audio can only start after a user gesture; call this from any click/key handler.
+    unlock() {
+      if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    },
+    running() { return !!this.ctx && this.ctx.state === 'running'; },
+    // nothing is scheduled while the context is suspended, or it would all fire at once on unlock
+    active() { return this.ready && this.on && this.running(); },
 
     // ---- positioning relative to the camera ----
     spatial(x, z) {
@@ -193,16 +190,19 @@
       if (!this.active()) return;
       const { pan, att } = this.spatial(x, z);
       const k = Math.min(1, speed / 4.5);
-      this.play(pick(SPRITES.cue), { gain: (0.35 + 0.65 * k) * att, rate: 0.96 + Math.random() * 0.08, lp: 2500 + 9000 * k, pan });
+      this.play(pick(SPRITES.cue), { gain: (0.35 + 0.65 * k) * att, rate: 0.84 + Math.random() * 0.06, lp: 1800 + 5000 * k, pan, fade: 0.02 });
       this.synthThump(210, 140, 0.05, 0.12 * (0.4 + k) * att, pan); // leather tip body
     },
     ballHit(v, x, z) {
       if (!this.active() || v < 0.03) return;
       const { pan, att } = this.spatial(x, z);
       const k = Math.min(1, v / 2.2);
-      const s = pick(SPRITES.click, this.lastClick);
-      this.lastClick = s;
-      this.play(s, { gain: Math.pow(k, 0.85) * att, rate: 0.97 + Math.random() * 0.06, lp: 1800 + 15000 * Math.pow(Math.min(1, v / 1.4), 1.5), pan });
+      this.play(SPRITES.click[0], {
+        gain: Math.pow(k, 0.85) * att,
+        rate: 0.94 + Math.random() * 0.12,
+        lp: 1800 + 15000 * Math.pow(Math.min(1, v / 1.4), 1.5),
+        pan,
+      });
     },
     cushion(v, x, z) {
       if (!this.active() || v < 0.06) return;
@@ -229,18 +229,38 @@
     // ---- rolling: a looped recording, level follows the moving balls ----
     startBeds() {
       const ctx = this.ctx;
+      // The rolling recording ends with the ball knocking into something (0.66 s on); looping
+      // across that replayed the knock every cycle and was heard as an echo after each hit.
+      // Build a seamless texture from short overlapping grains of the clean part only.
+      const x = this.buf.rolling.getChannelData(0);
+      const sr = this.buf.rolling.sampleRate;
+      const a = Math.floor(0.28 * sr);
+      const b = Math.floor(0.63 * sr);
+      const G = Math.floor(0.2 * sr);
+      const N = Math.floor(4 * sr);
+      const tex = ctx.createBuffer(1, N + G, sr);
+      const out = tex.getChannelData(0);
+      for (let pos = 0; pos < N; pos += G >> 1) {
+        const st = a + Math.floor(Math.random() * (b - a - G));
+        for (let i = 0; i < G; i++) out[pos + i] += x[st + i] * Math.sin((Math.PI * i) / G) ** 2;
+      }
+      for (let i = 0; i < G; i++) out[i] += out[N + i]; // wrap the overlap so the loop seam is smooth
+      let rms = 0;
+      for (let i = 0; i < N; i++) rms += out[i] * out[i];
+      rms = Math.sqrt(rms / N);
+      for (let i = 0; i < N; i++) out[i] *= 0.06 / rms;
       const roll = ctx.createBufferSource();
-      roll.buffer = this.buf.rolling;
+      roll.buffer = tex;
       roll.loop = true;
-      roll.loopStart = 0.2;
-      roll.loopEnd = 1.05;
+      roll.loopStart = 0;
+      roll.loopEnd = N / sr;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 1400;
+      lp.frequency.value = 700; // a soft rumble, not the clatter of the recording
       this.rollGain = ctx.createGain();
       this.rollGain.gain.value = 0;
       roll.connect(lp).connect(this.rollGain).connect(this.sfx);
-      roll.start(0, 0.2);
+      roll.start(0);
       this.rollSrc = roll;
 
       // crowd beds: murmur + audience texture, faded between "chatter" and "hush"
@@ -274,7 +294,8 @@
         max = Math.max(max, v);
       }
       const t = this.ctx.currentTime;
-      const target = this.on && this.layers.roll ? Math.min(0.5, 0.16 * sum) : 0;
+      // kept ~30 dB under a firm ball hit so it never smears the impacts
+      const target = this.on && this.layers.roll ? Math.min(0.07, 0.025 * sum) : 0;
       this.rollGain.gain.setTargetAtTime(target, t, 0.06);
       this.rollSrc.playbackRate.setTargetAtTime(0.75 + 0.35 * Math.min(1, max / 2), t, 0.1);
     },
@@ -318,5 +339,6 @@
   };
 
   Sound.loadPrefs();
+  Sound.SPRITES = SPRITES;
   S.Sound = Sound;
 })();

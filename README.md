@@ -21,8 +21,10 @@ set the speed (½×, 1×, 2×, 4×).
 
 ## Sound
 
-Sound is off until you click **Sound**, because browsers only start audio after a click.
-It needs the page served over http, since the recordings are fetched from `sounds/`.
+Sound is on by default. Browsers block audio until you interact with the page, so it starts
+at your first click or key press (a hint says so until then). Switching it off with **Sound**
+is remembered. It needs the page served over http, since the recordings are fetched from
+`sounds/`.
 
 Real recordings (credited in [`sounds/CREDITS.md`](sounds/CREDITS.md)) cover the cue strike,
 ball-on-ball clicks, pocket drops, chalking and the crowd. Each impact picks a variant and
