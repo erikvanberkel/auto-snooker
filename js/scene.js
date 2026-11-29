@@ -323,7 +323,8 @@
     lathe([[0, 0], [0.0032, 0.0004], [0.0045, 0.0018], [0.0048, 0.0035], [0.0048, 0.0075]], tipMat);
     lathe([[0.0049, 0.0075], [0.0049, 0.025]], brass);
     const shaft = [];
-    for (let s = 0.025; s <= 0.95001; s += 0.05) shaft.push([cueRadius(s), s]);
+    for (let s = 0.025; s < 0.95; s += 0.05) shaft.push([cueRadius(s), s]);
+    shaft.push([cueRadius(0.95), 0.95]); // end exactly at the joint ring (the 5 cm steps stop at 0.925)
     lathe(shaft, ash);
     lathe([[0.0097, 0.95], [0.0099, 0.958], [0.0099, 0.968], [0.0097, 0.975]], brass);
     const bp = [];
