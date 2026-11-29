@@ -30,6 +30,9 @@
     pained: { smile: -0.8, brow: 0.2, sad: 1, open: 0.15 },
   };
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  // the lads, left to right from the table: four white guys and one black guy, all middle-aged
+  // (Rocketbox avatars; nobody else in the crowd gets their faces)
+  const LADS = ['Male_Adult_03', 'Male_Adult_05', 'Male_Adult_18', 'Male_Adult_13', 'Male_Adult_14'];
 
   function hoardingTexture() {
     const c = document.createElement('canvas');
@@ -433,7 +436,13 @@
           // face the table, turned a little towards its centre
           const toCentre = pos.clone().setY(0).negate().normalize();
           const fwd = n.clone().negate().lerp(toCentre, 0.45).normalize();
-          seats.push({ pos, fwd });
+          const seat = { pos, fwd };
+          // "the lads": five old friends, front row of the top-end stand (seen behind the pack)
+          if (st.axis === 'z' && st.sign === 1 && r === 0 && i >= 5) {
+            seat.lad = i - 5;
+            seat.avatarName = LADS[seat.lad];
+          }
+          seats.push(seat);
         }
       }
       const hl = 2 * st.half + 0.8;
@@ -461,7 +470,9 @@
     group.add(seatIM, backIM);
 
     // ---------- spectators: geometry ----------
-    const people = seats.filter(() => Math.random() < 0.9);
+    const people = seats.filter((s) => s.lad !== undefined || Math.random() < 0.9);
+    const ladSeats = seats.filter((s) => s.lad !== undefined);
+    const ladsCentre = ladSeats.reduce((c, s) => c.add(s.pos), new THREE.Vector3()).divideScalar(Math.max(1, ladSeats.length));
     const N = people.length;
     const skinMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
     const clothMat = new THREE.MeshStandardMaterial({ roughness: 0.92, map: fabricTexture() });
@@ -923,7 +934,7 @@
     }
 
     update(0, new THREE.Vector3(0, 0, 0));
-    return { group, update, applause, react, setMood, setMode, attachPeople, getMode: () => mode, count: N, rig };
+    return { group, update, applause, react, setMood, setMode, attachPeople, getMode: () => mode, count: N, rig, ladsCentre };
   }
 
   S.Crowd = { build };

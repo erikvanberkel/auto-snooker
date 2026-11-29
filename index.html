@@ -32,6 +32,7 @@
   #feed div { background: rgba(10,12,16,0.55); margin-bottom: 4px; padding: 5px 10px; border-radius: 6px; border-left: 3px solid #666; }
   #feed .pot { border-color: #4caf50; } #feed .foul { border-color: #e04848; } #feed .miss { border-color: #b0b0b0; }
   #feed .safe { border-color: #4a90d9; } #feed .sys { border-color: var(--gold); }
+  #feed .fun { border-color: #b388ff; font-style: italic; }
 
   #controls { position: fixed; right: 16px; top: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
   .row { display: flex; gap: 4px; background: var(--panel); padding: 4px; border-radius: 8px; }
@@ -63,7 +64,7 @@
   <div class="row"><label>Speed</label>
     <button data-speed="0.5">½×</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
   </div>
-  <div class="row"><button id="pause">Pause</button><button id="audience" class="on" title="Audience: realistic 3D people, crowd photo, or off">Audience: 3D</button><button id="effects" class="on" title="Depth of field, bloom, haze and film look">Effects on</button></div>
+  <div class="row"><button id="pause">Pause</button><button id="audience" class="on" title="Audience: realistic 3D people, crowd photo, or off">Audience: 3D</button><button id="effects" class="on" title="Depth of field, bloom, haze and film look">Effects on</button><button id="fun" class="on" title="Commentator quips, the moth, phones in the crowd">Fun on</button></div>
   <div class="row"><button id="sound">Sound off</button><label>Layers</label>
     <button data-layer="crowd" title="Arena murmur and applause">Crowd</button><button data-layer="roll" title="Balls rolling on the cloth">Roll</button><button data-layer="referee" title="Spoken referee calls">Referee</button>
   </div>
@@ -78,7 +79,7 @@
 <div id="think"></div>
 <div id="banner"></div>
 <div id="soundHint">Click anywhere to start the sound</div>
-<div id="help">C camera · Space pause · 1–4 speed · A audience · E effects · Free cam: drag to orbit, scroll to zoom · Sound needs the page served over http · <a href="sounds/CREDITS.md" target="_blank" style="color:inherit">sound credits</a></div>
+<div id="help">C camera · Space pause · 1–4 speed · A audience · E effects · F fun · Free cam: drag to orbit, scroll to zoom · Sound needs the page served over http · <a href="sounds/CREDITS.md" target="_blank" style="color:inherit">sound credits</a></div>
 
 <script src="js/config.js"></script>
 <script src="js/physics.js"></script>
@@ -89,6 +90,7 @@
 <script src="js/scene.js"></script>
 <script src="js/crowd.js"></script>
 <script src="js/people.js"></script>
+<script src="js/humor.js"></script>
 <script src="js/director.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/atmosphere.js"></script>

@@ -19,7 +19,17 @@ need an internet connection.
 Controls: `C` cycles the camera (TV / Hands / Top / Free), `Space` pauses, `1`–`4`
 set the speed (½×, 1×, 2×, 4×). `A` (or the **Audience** button) cycles the audience between
 realistic 3D people (the default), a crowd photo and off. `E` (or **Effects**) switches the
-broadcast look on or off. Both choices are remembered.
+broadcast look on or off, and `F` (or **Fun**) switches the humour on or off. These choices are
+remembered.
+
+## Humour
+
+With **Fun** on, a dry commentator chips into the feed after hard pots, misses, fouls, in-offs,
+flukes, long safety battles, big breaks and frame wins. Now and then a moth flutters down from the
+lights and settles on the cue ball, and play waits until it leaves. Sometimes a phone goes off in
+the crowd while a player is down on a shot, and the referee asks for phones off. Five old friends,
+"the lads", sit together in the front row of the top-end stand, and some of the jokes are about
+them. To use real names, fill in `FRIENDS` at the top of `js/humor.js`.
 
 ## Look
 
@@ -29,7 +39,7 @@ the lighting rig with dust drifting in the table light, and a vignette, slight l
 a warm/cool grade and film grain finish the frame. The broadcast cameras also drift by a few
 millimetres, like a camera operator's breathing.
 
-The 3D audience uses eight rigged avatars from Microsoft's Rocketbox library (MIT, see
+The 3D audience uses all 40 rigged adult avatars from Microsoft's Rocketbox library (MIT, see
 [`models/people/CREDITS.md`](models/people/CREDITS.md)). Each avatar is posed seated, the pose is
 baked, and it is drawn across the stands in instanced batches. When the crowd applauds, they clap.
 Until the models have loaded, or if they can't be loaded (for example when the page is opened
@@ -70,6 +80,7 @@ Before roughly half the shots, the player steps back from the table and chalks t
 | `js/director.js` | Choreographs each shot: optional chalking, approach, feathering, backswing, pause, strike, follow-through, staying down. Picks a bridge spot (cloth, rail, or high bridge over a ball) that keeps the hand and cue clear of other balls. Also runs the camera. |
 | `js/scene.js` | Table with real pocket cut-outs, cloth markings, cushions, rails, the hanging lamp canopy, balls and cues. |
 | `js/people.js` | Loads the Rocketbox avatars, poses them seated, bakes clapping poses and seats them as instanced crowds. |
+| `js/humor.js` | Commentator quips, the moth on the cue ball, phones going off in the crowd, the lads. |
 | `js/crowd.js` | The arena: tiered stands on all four sides, advertising hoardings, a lighting rig, and about 380 instanced spectators. They have faces whose eyes follow the ball and blink, and whose brows and mouths show concentration, an "ooh" on a miss, a wince at a foul, and smiles while applauding. Their jointed arms have hands that rest on the lap or clap. Clothing (eight garments), faces (stubble, rosy cheeks, glasses), hair and fabric are painted textures generated in code. |
 | `js/post.js` | Post-processing: depth of field, bloom and the lens/film finish. |
 | `js/atmosphere.js` | Haze beams from the rig lamps, dust in the light, distance fog. |

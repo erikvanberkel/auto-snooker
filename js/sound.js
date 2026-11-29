@@ -221,6 +221,38 @@
       const { pan, att } = this.spatial(x, z);
       this.play(SPRITES.chalk[0], { gain: 0.7 * Math.min(1, att * 1.3), pan, fade: 0.15 });
     },
+    // a generic two-tone mobile ringtone from somewhere in the stands
+    phone(x, z) {
+      if (!this.active()) return;
+      const ctx = this.ctx;
+      const { pan, att } = this.spatial(x, z);
+      const p = ctx.createStereoPanner();
+      p.pan.value = pan;
+      const g = ctx.createGain();
+      g.gain.value = 0.07 * Math.max(0.4, att);
+      const speaker = ctx.createBiquadFilter(); // a small phone speaker
+      speaker.type = 'bandpass';
+      speaker.frequency.value = 1500;
+      speaker.Q.value = 0.7;
+      speaker.connect(g).connect(p).connect(this.sfx);
+      const t0 = ctx.currentTime + 0.05;
+      for (let r = 0; r < 2; r++) {
+        for (let i = 0; i < 8; i++) {
+          const o = ctx.createOscillator();
+          o.type = 'square';
+          o.frequency.value = i % 2 ? 1318 : 1046;
+          const e = ctx.createGain();
+          const s = t0 + r * 1.1 + i * 0.1;
+          e.gain.setValueAtTime(0, s);
+          e.gain.linearRampToValueAtTime(1, s + 0.005);
+          e.gain.setValueAtTime(1, s + 0.08);
+          e.gain.linearRampToValueAtTime(0, s + 0.09);
+          o.connect(e).connect(speaker);
+          o.start(s);
+          o.stop(s + 0.1);
+        }
+      }
+    },
     cueDown() {
       if (!this.active()) return;
       this.play(SPRITES.cueDown[0], { gain: 0.35, lp: 5000 });

@@ -5,8 +5,15 @@
 (function () {
   const S = (globalThis.Snooker = globalThis.Snooker || {});
 
-  const AVATARS = ['Male_Adult_01', 'Male_Adult_02', 'Male_Adult_03', 'Male_Adult_04',
-    'Female_Adult_01', 'Female_Adult_02', 'Female_Adult_03', 'Female_Adult_04'];
+  const pad = (i) => String(i).padStart(2, '0');
+  const AVATARS = [
+    ...Array.from({ length: 21 }, (_, i) => `Male_Adult_${pad(i + 1)}`),
+    ...Array.from({ length: 17 }, (_, i) => `Female_Adult_${pad(i + 1)}`),
+    'Female_Party_01', 'Female_Party_02',
+  ];
+  // textures some avatars don't have (short hair painted on, or one combined texture)
+  const NO_HAIR_TEX = new Set([...Array.from({ length: 11 }, (_, i) => `Male_Adult_${i + 11}`), 'Female_Adult_16']);
+  const NO_HEAD_TEX = new Set(['Female_Adult_16']);
   const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6XQyHgAAAAASUVORK5CYII=';
 
   // aim a bone so the direction to `child` points along `dir` (model space)
@@ -73,15 +80,17 @@
       t.anisotropy = 4;
       return t;
     };
-    const body = tex('body');
-    const head = tex('head');
-    const hair = tex('opacity');
+    const cache = {};
+    const get = (f) => (cache[f] = cache[f] || tex(f));
+    const body = { get map() { return get('body'); } };
+    const head = { get map() { return NO_HEAD_TEX.has(name) ? get('body') : get('head'); } };
+    const hair = { get map() { return NO_HAIR_TEX.has(name) ? get('body') : get('opacity'); } };
     return fbxMats.map((m) => {
       const nm = (m.name || '').toLowerCase();
       if (nm.includes('opacity')) {
-        return new THREE.MeshStandardMaterial({ map: hair, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
+        return new THREE.MeshStandardMaterial({ map: hair.map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
       }
-      return new THREE.MeshStandardMaterial({ map: nm.includes('head') ? head : body, roughness: nm.includes('head') ? 0.6 : 0.85 });
+      return new THREE.MeshStandardMaterial({ map: nm.includes('head') ? head.map : body.map, roughness: nm.includes('head') ? 0.6 : 0.85 });
     });
   }
 
@@ -142,6 +151,7 @@
       for (const kind of ['clapA', 'clapB', 'rest']) {
         pelvis = pose(obj, kind);
         geo[kind] = bake(mesh);
+        await new Promise((r) => requestAnimationFrame(r)); // keep the game smooth while we bake
       }
       avatars.push({ name, geo, mats, pelvis, fwd: obj.userData.axes.fwd.clone() });
     }
@@ -151,8 +161,12 @@
   // Place the avatars on the seats. `seats` = [{ pos (row floor, m), fwd }]. Returns the crowd API.
   function populate(group, lib, seats) {
     const per = lib.avatars.map(() => []);
+    // avatars kept for fixed seats (the lads) are not reused elsewhere in the crowd
+    const reserved = new Set(seats.filter((s) => s.avatarName).map((s) => s.avatarName));
+    const pool = lib.avatars.map((av, i) => i).filter((i) => !reserved.has(lib.avatars[i].name));
     const people = seats.map((s, i) => {
-      const a = Math.floor(Math.random() * lib.avatars.length);
+      const fixed = s.avatarName ? lib.avatars.findIndex((av) => av.name === s.avatarName) : -1;
+      const a = fixed >= 0 ? fixed : pool[Math.floor(Math.random() * pool.length)];
       const p = { seat: s, a, slot: per[a].length, clapFrom: 0, clapUntil: -1, rate: 3.6 + Math.random() * 2, phase: Math.random() * 6.3, state: -1 };
       per[a].push(p);
       return p;
@@ -204,7 +218,7 @@
         const share = kind === 'big' ? 0.97 : kind === 'polite' ? 0.75 : 0.35;
         const dur = kind === 'big' ? [8, 12] : kind === 'polite' ? [4, 7] : [2.2, 4];
         for (const p of people) {
-          if (Math.random() > share) continue;
+          if (p.seat.lad === undefined && Math.random() > share) continue; // the lads always clap
           p.clapFrom = time + Math.random() * 0.45;
           p.clapUntil = p.clapFrom + dur[0] + Math.random() * (dur[1] - dur[0]);
         }

@@ -132,6 +132,12 @@
     syncSoundUi();
     Sound.camera = camera;
 
+    const humor = S.Humor.create(scene, {
+      say: (t, c) => say(t, c), referee: (t) => Sound.say(t), sound: Sound, R: C.R, ladsPos: view.crowd.ladsCentre,
+    });
+    G.humor = humor;
+    const fun = (type, ctx) => humor.onEvent(type, ctx);
+
     // audience: realistic 3D people (default), crowd photo, or off; remembered;
     // independent of the crowd sound layer
     const AUD_MODES = ['3d', 'photo', 'off'];
@@ -168,6 +174,19 @@
     try { savedFx = localStorage.getItem('snooker.effects'); } catch (e) { /* ignore */ }
     setEffects(savedFx !== '0');
     fxBtn.addEventListener('click', () => setEffects(!post.enabled));
+
+    // humour (quips, the moth, phones in the crowd) on/off, remembered
+    const funBtn = $('fun');
+    const setFun = (on) => {
+      humor.setEnabled(on);
+      funBtn.textContent = on ? 'Fun on' : 'Fun off';
+      funBtn.classList.toggle('on', on);
+      try { localStorage.setItem('snooker.fun', on ? '1' : '0'); } catch (e) { /* ignore */ }
+    };
+    let savedFun = null;
+    try { savedFun = localStorage.getItem('snooker.fun'); } catch (e) { /* ignore */ }
+    setFun(savedFun !== '0');
+    funBtn.addEventListener('click', () => setFun(!humor.isEnabled()));
     window.addEventListener('keydown', (e) => {
       if (e.key === ' ') { togglePause(); e.preventDefault(); }
       const modes = ['tv', 'hands', 'top', 'free'];
@@ -175,6 +194,7 @@
       if (['1', '2', '3', '4'].includes(e.key)) setSpeed([0.5, 1, 2, 4][Number(e.key) - 1]);
       if (e.key === 'a') nextAudience();
       if (e.key === 'e') setEffects(!post.enabled);
+      if (e.key === 'f') setFun(!humor.isEnabled());
     });
 
     // ---------- players' hands ----------
@@ -212,6 +232,8 @@
       G.thinkT = 0;
       G.result = null;
       G.gen = S.Bot.plan(G.state, G.balls, PLAYERS[G.state.current].bot);
+      humor.player = PLAYERS[G.state.current].name;
+      humor.onThink(G.balls[0]);
     }
 
     function startShot(res) {
@@ -258,28 +280,39 @@
         banner(`Foul<small>${j.penalty} points to ${other}</small>`, 1.8);
         Sound.foulCall(j.penalty);
         view.crowd.react('foul');
+        fun(j.cuePotted ? 'inoff' : 'foul', { p: name, o: other });
       } else if (j.points > 0) {
         const what = j.legalPots.map(KIND_LABEL).join(' + ');
         say(`${name} pots the ${what} (+${j.points}) · break ${st.brk}`, 'pot');
         if (brkBefore < 100 && st.brk >= 100) {
           say(`Century break for ${name}!`, 'sys');
           applaud('big');
+          fun('century', { p: name, o: other });
         } else if (brkBefore < 50 && st.brk >= 50) {
           applaud('polite');
+          fun('fifty', { p: name, o: other });
+        } else if (G.plan && G.plan.kind !== 'pot' && !wasBreak) {
+          fun('fluke', { p: name, o: other }); // potted while playing safe
         } else if (G.plan && G.plan.kind === 'pot' && G.plan.prob > 0 && G.plan.prob < 0.5) {
           applaud('small'); // a difficult pot
+          fun('pot', { p: name, o: other });
         }
       } else if (wasBreak) {
         say(`${name} breaks off`, 'safe');
+        fun('breakoff', { p: name, o: other });
       } else if (G.plan && G.plan.kind === 'pot' && G.plan.prob > 0) {
-        say(`${name} misses the ${onBefore === 'color' ? G.plan.target : onBefore}`, 'miss');
+        const missed = onBefore === 'color' ? G.plan.target : onBefore;
+        say(`${name} misses the ${missed}`, 'miss');
         view.crowd.react('miss');
+        fun('miss', { p: name, o: other, ball: missed });
       } else {
         say(`${name} plays safe`, 'safe');
+        fun('safety', { p: name, o: other });
       }
       if (!res.cont && !res.frameOver && brkBefore >= 30) applaud('polite');
       if (res.respotBlack) {
         Sound.say('Re-spotted black.', 400);
+        fun('respot');
         banner('Scores level<small>Re-spotted black</small>', 2.5);
         say('Scores level — the black is re-spotted', 'sys');
       }
@@ -292,6 +325,7 @@
         G.timer = 5.5;
         applaud('big');
         setTimeout(() => Sound.cueDown(), 1400);
+        fun('frame', { p: PLAYERS[w].name, o: PLAYERS[1 - w].name });
       } else {
         G.phase = 'between';
         G.timer = 0.45;
@@ -300,6 +334,7 @@
           G.snookersCalled[cur] = true;
           Sound.say('Snookers required.', 700);
           say(`${PLAYERS[cur].name} needs snookers`, 'sys');
+          fun('snookers', { p: PLAYERS[cur].name, o: PLAYERS[1 - cur].name });
         }
       }
     }
@@ -307,6 +342,7 @@
     // ---------- per-frame updates ----------
     const tmpQ = new THREE.Quaternion();
     const crowdFocus = new THREE.Vector3();
+    const phoneAt = new THREE.Vector3();
     const DOWN_PHASES = new Set(['settle', 'feather', 'hold', 'address', 'backswing', 'pause', 'strike']);
     const tmpV = new THREE.Vector3();
     function syncBalls(dt) {
@@ -380,7 +416,7 @@
           const r = G.gen.next();
           if (r.done) G.result = r.value;
         }
-        if (G.result && G.thinkT > 0.6) startShot(G.result);
+        if (G.result && G.thinkT > 0.6 && !humor.blocking()) startShot(G.result); // wait for the moth
       } else if (G.phase === 'shot') {
         G.anim.update(dt);
         if (G.rolling) stepPhysics(dt);
@@ -401,6 +437,8 @@
       // the audience concentrates while the player is down on the shot
       const down = G.phase === 'shot' && G.anim && DOWN_PHASES.has(G.anim.phase);
       view.crowd.setMood(down ? 'tense' : 'neutral');
+      phoneAt.set((Math.random() - 0.5) * 8, 0, Math.random() < 0.5 ? 4.6 : -4.6);
+      humor.update(G.paused ? 0 : dtReal, down, phoneAt);
       view.crowd.update(G.paused ? 0 : dtReal, crowdFocus);
       Sound.updateRoll(G.balls);
       Sound.crowdMood(G.phase === 'shot' && G.anim && G.anim.phase !== 'retreat' ? 'hush' : 'chatter');
