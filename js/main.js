@@ -127,11 +127,25 @@
     }));
     syncSoundUi();
     Sound.camera = camera;
+
+    // audience on/off: off by default, remembered once switched; independent of the crowd sound layer
+    const audBtn = $('audience');
+    const setAudience = (on) => {
+      view.crowd.setVisible(on);
+      audBtn.textContent = on ? 'Audience on' : 'Audience off';
+      audBtn.classList.toggle('on', on);
+      try { localStorage.setItem('snooker.audience', on ? '1' : '0'); } catch (e) { /* ignore */ }
+    };
+    let savedAudience = null;
+    try { savedAudience = localStorage.getItem('snooker.audience'); } catch (e) { /* ignore */ }
+    setAudience(savedAudience === '1');
+    audBtn.addEventListener('click', () => setAudience(!view.crowd.isVisible()));
     window.addEventListener('keydown', (e) => {
       if (e.key === ' ') { togglePause(); e.preventDefault(); }
       const modes = ['tv', 'hands', 'top', 'free'];
       if (e.key === 'c') setCam(modes[(modes.indexOf(director.mode) + 1) % modes.length]);
       if (['1', '2', '3', '4'].includes(e.key)) setSpeed([0.5, 1, 2, 4][Number(e.key) - 1]);
+      if (e.key === 'a') setAudience(!view.crowd.isVisible());
     });
 
     // ---------- players' hands ----------
@@ -214,6 +228,7 @@
         say(`Foul by ${name}: ${j.reasons.join(', ')}. ${j.penalty} to ${other}`, 'foul');
         banner(`Foul<small>${j.penalty} points to ${other}</small>`, 1.8);
         Sound.foulCall(j.penalty);
+        view.crowd.react('foul');
       } else if (j.points > 0) {
         const what = j.legalPots.map(KIND_LABEL).join(' + ');
         say(`${name} pots the ${what} (+${j.points}) · break ${st.brk}`, 'pot');
@@ -229,6 +244,7 @@
         say(`${name} breaks off`, 'safe');
       } else if (G.plan && G.plan.kind === 'pot' && G.plan.prob > 0) {
         say(`${name} misses the ${onBefore === 'color' ? G.plan.target : onBefore}`, 'miss');
+        view.crowd.react('miss');
       } else {
         say(`${name} plays safe`, 'safe');
       }
@@ -262,6 +278,7 @@
     // ---------- per-frame updates ----------
     const tmpQ = new THREE.Quaternion();
     const crowdFocus = new THREE.Vector3();
+    const DOWN_PHASES = new Set(['settle', 'feather', 'hold', 'address', 'backswing', 'pause', 'strike']);
     const tmpV = new THREE.Vector3();
     function syncBalls(dt) {
       const pockets = P.TABLE.pockets;
@@ -352,6 +369,9 @@
       else camera.layers.disable(1);
       const cb = G.balls[0];
       crowdFocus.set(cb.on ? cb.x : 0, 0, cb.on ? cb.z : 0);
+      // the audience concentrates while the player is down on the shot
+      const down = G.phase === 'shot' && G.anim && DOWN_PHASES.has(G.anim.phase);
+      view.crowd.setMood(down ? 'tense' : 'neutral');
       view.crowd.update(G.paused ? 0 : dtReal, crowdFocus);
       Sound.updateRoll(G.balls);
       Sound.crowdMood(G.phase === 'shot' && G.anim && G.anim.phase !== 'retreat' ? 'hush' : 'chatter');

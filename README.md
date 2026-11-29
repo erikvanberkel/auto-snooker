@@ -17,7 +17,8 @@ but only the local-server route has been tested. three.js loads from the jsDeliv
 need an internet connection.
 
 Controls: `C` cycles the camera (TV / Hands / Top / Free), `Space` pauses, `1`–`4`
-set the speed (½×, 1×, 2×, 4×).
+set the speed (½×, 1×, 2×, 4×), `A` shows or hides the audience (also the **Audience** button;
+off by default, and the choice is remembered).
 
 ## Sound
 
@@ -52,7 +53,7 @@ Before roughly half the shots, the player steps back from the table and chalks t
 | `js/hands.js` | Skinned hands, conforming fingernails, poses (bridge, high bridge, grip), and solvers that seat the cue in the thumb/knuckle groove and wrap the fingers round the butt. |
 | `js/director.js` | Choreographs each shot: optional chalking, approach, feathering, backswing, pause, strike, follow-through, staying down. Picks a bridge spot (cloth, rail, or high bridge over a ball) that keeps the hand and cue clear of other balls. Also runs the camera. |
 | `js/scene.js` | Table with real pocket cut-outs, cloth markings, cushions, rails, the hanging lamp canopy, balls and cues. |
-| `js/crowd.js` | The arena: tiered stands on all four sides, advertising hoardings, a lighting rig, and about 380 instanced spectators who follow the cue ball with their heads and clap with the applause. |
+| `js/crowd.js` | The arena: tiered stands on all four sides, advertising hoardings, a lighting rig, and about 380 instanced spectators. They have faces whose eyes follow the ball and blink, and whose brows and mouths show concentration, an "ooh" on a miss, a wince at a foul, and smiles while applauding. Their jointed arms have hands that rest on the lap or clap. Clothing (eight garments), faces (stubble, rosy cheeks, glasses), hair and fabric are painted textures generated in code. |
 | `js/sound.js` | Sample-based sound engine: sprites, stereo placement, limiter, crowd and roll beds, referee voice. |
 | `js/main.js` | Game loop, UI, and the hooks that trigger sounds, applause and referee calls. |
 
