@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Snooker — two bots, four hands</title>
+<style>
+  :root { --gold: #e9c46a; --ink: #f3efe6; --panel: rgba(10, 12, 16, 0.78); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07060a; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+  canvas#c { display: block; width: 100vw; height: 100vh; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #07060a; font-size: 18px; letter-spacing: 0.08em; transition: opacity 0.6s; z-index: 10; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading span { opacity: 0.8; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+
+  #score { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; min-width: 520px; background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; overflow: hidden; backdrop-filter: blur(6px); box-shadow: 0 8px 30px rgba(0,0,0,0.5); }
+  .pl { display: flex; align-items: center; gap: 12px; padding: 10px 16px; font-size: 18px; }
+  .pl.right { justify-content: flex-end; }
+  .pl .nm { font-weight: 600; letter-spacing: 0.04em; }
+  .pl .sc { font-variant-numeric: tabular-nums; font-size: 26px; font-weight: 700; min-width: 48px; text-align: center; }
+  .pl .ind { width: 9px; height: 9px; border-radius: 50%; background: transparent; }
+  .pl.active .ind { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+  .pl.active .nm { color: var(--gold); }
+  .mid { display: flex; align-items: center; gap: 8px; padding: 0 16px; background: rgba(255,255,255,0.05); font-variant-numeric: tabular-nums; font-size: 18px; }
+  .mid small { opacity: 0.6; font-size: 13px; }
+  #sub { grid-column: 1 / -1; display: flex; justify-content: center; gap: 22px; padding: 6px 12px 8px; font-size: 13px; border-top: 1px solid rgba(255,255,255,0.07); opacity: 0.9; }
+  #sub i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin: 0 6px -1px 4px; box-shadow: inset -2px -2px 3px rgba(0,0,0,0.4); }
+  #brk { color: var(--gold); font-weight: 600; }
+
+  #feed { position: fixed; left: 18px; top: 16px; width: 360px; font-size: 13px; line-height: 1.45; pointer-events: none; }
+  #feed div { background: rgba(10,12,16,0.55); margin-bottom: 4px; padding: 5px 10px; border-radius: 6px; border-left: 3px solid #666; }
+  #feed .pot { border-color: #4caf50; } #feed .foul { border-color: #e04848; } #feed .miss { border-color: #b0b0b0; }
+  #feed .safe { border-color: #4a90d9; } #feed .sys { border-color: var(--gold); }
+
+  #controls { position: fixed; right: 16px; top: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  .row { display: flex; gap: 4px; background: var(--panel); padding: 4px; border-radius: 8px; }
+  button { font: inherit; font-size: 12px; color: var(--ink); background: transparent; border: 0; padding: 6px 10px; border-radius: 5px; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,0.08); }
+  button.on { background: rgba(233,196,106,0.2); color: var(--gold); }
+  .row label { font-size: 11px; opacity: 0.55; align-self: center; padding: 0 6px; text-transform: uppercase; letter-spacing: 0.08em; }
+
+  #banner { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%) scale(0.96); text-align: center; font-size: 34px; font-weight: 700; letter-spacing: 0.03em; text-shadow: 0 4px 24px rgba(0,0,0,0.8); opacity: 0; transition: opacity 0.4s, transform 0.4s; pointer-events: none; }
+  #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #banner small { display: block; font-size: 16px; font-weight: 400; opacity: 0.85; margin-top: 6px; }
+  #think { position: fixed; left: 50%; bottom: 128px; transform: translateX(-50%); font-size: 13px; opacity: 0; transition: opacity 0.3s; background: var(--panel); padding: 4px 12px; border-radius: 20px; }
+  #think.show { opacity: 0.85; }
+  #help { position: fixed; right: 16px; bottom: 16px; font-size: 11px; opacity: 0.45; text-align: right; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="loading"><span>Sculpting hands…</span></div>
+
+<div id="feed"></div>
+<div id="controls">
+  <div class="row"><label>Camera</label>
+    <button data-cam="tv" class="on">TV</button><button data-cam="hands">Hands</button><button data-cam="top">Top</button><button data-cam="free">Free</button>
+  </div>
+  <div class="row"><label>Speed</label>
+    <button data-speed="0.5">½×</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
+  </div>
+  <div class="row"><button id="pause">Pause</button><button id="sound">Sound off</button></div>
+</div>
+
+<div id="score">
+  <div class="pl" id="p0"><span class="ind"></span><span class="nm">Vega</span><span class="sc" id="s0">0</span></div>
+  <div class="mid"><span id="f0">0</span><small>(<span id="frn">1</span>)</small><span id="f1">0</span></div>
+  <div class="pl right" id="p1"><span class="sc" id="s1">0</span><span class="nm">Orion</span><span class="ind"></span></div>
+  <div id="sub"><span id="brk"></span><span id="on"></span><span id="rem"></span></div>
+</div>
+<div id="think"></div>
+<div id="banner"></div>
+<div id="help">C camera · Space pause · 1–4 speed · Free cam: drag to orbit, scroll to zoom</div>
+
+<script src="js/config.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/hands-model.js"></script>
+<script src="js/hands.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/director.js"></script>
+<script src="js/main.js"></script>
+<script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+<script type="module">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+  window.THREE = THREE;
+  Snooker.main({ OrbitControls, RoomEnvironment });
+</script>
+</body>
+</html>
