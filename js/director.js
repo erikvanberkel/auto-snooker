@@ -354,7 +354,14 @@
       this.pos.lerp(this.goalPos, k);
       this.look.lerp(this.goalLook, k);
       this.camera.position.copy(this.pos);
-      this.camera.lookAt(this.look);
+      // a camera operator's breathing: a few millimetres of slow drift
+      this.t = (this.t || 0) + dt;
+      const tt = this.t;
+      const drift = this.mode === 'top' ? 0 : 0.004;
+      this._drift = (this._drift || new THREE.Vector3()).set(
+        Math.sin(tt * 0.37) + 0.5 * Math.sin(tt * 0.91), Math.sin(tt * 0.29 + 1.3) + 0.4 * Math.sin(tt * 0.77), Math.sin(tt * 0.43 + 2.1),
+      ).multiplyScalar(drift);
+      this.camera.lookAt(this._drift.add(this.look));
     }
   }
 

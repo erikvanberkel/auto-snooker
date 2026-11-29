@@ -17,8 +17,24 @@ but only the local-server route has been tested. three.js loads from the jsDeliv
 need an internet connection.
 
 Controls: `C` cycles the camera (TV / Hands / Top / Free), `Space` pauses, `1`–`4`
-set the speed (½×, 1×, 2×, 4×), `A` shows or hides the audience (also the **Audience** button;
-off by default, and the choice is remembered).
+set the speed (½×, 1×, 2×, 4×). `A` (or the **Audience** button) cycles the audience between
+realistic 3D people (the default), a crowd photo and off. `E` (or **Effects**) switches the
+broadcast look on or off. Both choices are remembered.
+
+## Look
+
+The picture is finished like a TV broadcast: depth of field keeps the action sharp and lets the
+arena fall away, bloom glows on the lamps and highlights, faint beams hang in the haze under
+the lighting rig with dust drifting in the table light, and a vignette, slight lens fringing,
+a warm/cool grade and film grain finish the frame. The broadcast cameras also drift by a few
+millimetres, like a camera operator's breathing.
+
+The 3D audience uses eight rigged avatars from Microsoft's Rocketbox library (MIT, see
+[`models/people/CREDITS.md`](models/people/CREDITS.md)). Each avatar is posed seated, the pose is
+baked, and it is drawn across the stands in instanced batches. When the crowd applauds, they clap.
+Until the models have loaded, or if they can't be loaded (for example when the page is opened
+from disk), the simpler procedural spectators fill the seats instead. The crowd photo option is a
+real audience photo, credited in [`textures/CREDITS.md`](textures/CREDITS.md).
 
 ## Sound
 
@@ -53,7 +69,10 @@ Before roughly half the shots, the player steps back from the table and chalks t
 | `js/hands.js` | Skinned hands, conforming fingernails, poses (bridge, high bridge, grip), and solvers that seat the cue in the thumb/knuckle groove and wrap the fingers round the butt. |
 | `js/director.js` | Choreographs each shot: optional chalking, approach, feathering, backswing, pause, strike, follow-through, staying down. Picks a bridge spot (cloth, rail, or high bridge over a ball) that keeps the hand and cue clear of other balls. Also runs the camera. |
 | `js/scene.js` | Table with real pocket cut-outs, cloth markings, cushions, rails, the hanging lamp canopy, balls and cues. |
+| `js/people.js` | Loads the Rocketbox avatars, poses them seated, bakes clapping poses and seats them as instanced crowds. |
 | `js/crowd.js` | The arena: tiered stands on all four sides, advertising hoardings, a lighting rig, and about 380 instanced spectators. They have faces whose eyes follow the ball and blink, and whose brows and mouths show concentration, an "ooh" on a miss, a wince at a foul, and smiles while applauding. Their jointed arms have hands that rest on the lap or clap. Clothing (eight garments), faces (stubble, rosy cheeks, glasses), hair and fabric are painted textures generated in code. |
+| `js/post.js` | Post-processing: depth of field, bloom and the lens/film finish. |
+| `js/atmosphere.js` | Haze beams from the rig lamps, dust in the light, distance fog. |
 | `js/sound.js` | Sample-based sound engine: sprites, stereo placement, limiter, crowd and roll beds, referee voice. |
 | `js/main.js` | Game loop, UI, and the hooks that trigger sounds, applause and referee calls. |
 

@@ -18,6 +18,8 @@
     const canvas = document.getElementById('c');
     const view = S.Scene.create(canvas, addons);
     const { renderer, scene, camera } = view;
+    const atmos = S.Atmosphere.build(scene, { rig: view.crowd.rig });
+    const post = S.Post.create(renderer, scene, camera, addons);
     const controls = new addons.OrbitControls(camera, canvas);
     controls.enableDamping = true;
     controls.maxPolarAngle = 1.52;
@@ -31,6 +33,7 @@
       const w = window.innerWidth;
       const h = window.innerHeight;
       renderer.setSize(w, h, false);
+      post.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     };
@@ -43,6 +46,7 @@
       speed: 1, paused: false, acc: 0, potAnims: new Map(), players: PLAYERS, director,
     };
     window.G = G;
+    G.addons = addons;
     G.view = view;
     G.controls = controls;
     const $ = (id) => document.getElementById(id);
@@ -128,24 +132,49 @@
     syncSoundUi();
     Sound.camera = camera;
 
-    // audience on/off: off by default, remembered once switched; independent of the crowd sound layer
+    // audience: realistic 3D people (default), crowd photo, or off; remembered;
+    // independent of the crowd sound layer
+    const AUD_MODES = ['3d', 'photo', 'off'];
+    const AUD_LABEL = { photo: 'Audience: photo', '3d': 'Audience: 3D', off: 'Audience off' };
     const audBtn = $('audience');
-    const setAudience = (on) => {
-      view.crowd.setVisible(on);
-      audBtn.textContent = on ? 'Audience on' : 'Audience off';
-      audBtn.classList.toggle('on', on);
-      try { localStorage.setItem('snooker.audience', on ? '1' : '0'); } catch (e) { /* ignore */ }
+    const setAudience = (mode) => {
+      view.crowd.setMode(mode);
+      audBtn.textContent = AUD_LABEL[mode];
+      audBtn.classList.toggle('on', mode !== 'off');
+      try { localStorage.setItem('snooker.audience', mode); } catch (e) { /* ignore */ }
     };
+    const nextAudience = () => setAudience(AUD_MODES[(AUD_MODES.indexOf(view.crowd.getMode()) + 1) % AUD_MODES.length]);
     let savedAudience = null;
     try { savedAudience = localStorage.getItem('snooker.audience'); } catch (e) { /* ignore */ }
-    setAudience(savedAudience === '1');
-    audBtn.addEventListener('click', () => setAudience(!view.crowd.isVisible()));
+    setAudience(AUD_MODES.includes(savedAudience) ? savedAudience : '3d');
+    // the realistic people load in the background and replace the stand-in spectators
+    S.People.load(addons.FBXLoader)
+      .then((lib) => {
+        view.crowd.attachPeople(lib);
+        console.log(`[snooker] ${view.crowd.count} realistic spectators seated (${lib.avatars.length} avatars)`);
+      })
+      .catch((e) => console.warn('[snooker] realistic people could not be loaded; keeping the stand-ins', e));
+    audBtn.addEventListener('click', nextAudience);
+
+    // effects (depth of field, bloom, film look) on/off, remembered
+    const fxBtn = $('effects');
+    const setEffects = (on) => {
+      post.enabled = on;
+      fxBtn.textContent = on ? 'Effects on' : 'Effects off';
+      fxBtn.classList.toggle('on', on);
+      try { localStorage.setItem('snooker.effects', on ? '1' : '0'); } catch (e) { /* ignore */ }
+    };
+    let savedFx = null;
+    try { savedFx = localStorage.getItem('snooker.effects'); } catch (e) { /* ignore */ }
+    setEffects(savedFx !== '0');
+    fxBtn.addEventListener('click', () => setEffects(!post.enabled));
     window.addEventListener('keydown', (e) => {
       if (e.key === ' ') { togglePause(); e.preventDefault(); }
       const modes = ['tv', 'hands', 'top', 'free'];
       if (e.key === 'c') setCam(modes[(modes.indexOf(director.mode) + 1) % modes.length]);
       if (['1', '2', '3', '4'].includes(e.key)) setSpeed([0.5, 1, 2, 4][Number(e.key) - 1]);
-      if (e.key === 'a') setAudience(!view.crowd.isVisible());
+      if (e.key === 'a') nextAudience();
+      if (e.key === 'e') setEffects(!post.enabled);
     });
 
     // ---------- players' hands ----------
@@ -397,13 +426,21 @@
     }
 
     // ---------- boot ----------
+    const focusPt = new THREE.Vector3();
     let last = performance.now();
     function loop(now) {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (G.phase !== 'loading' && G.phase !== 'debug') update(dt);
       else if (G.phase === 'debug') controls.update();
-      renderer.render(scene, camera);
+      // keep the action in focus: the cue ball while it is in play, else what the camera looks at
+      const cb = G.balls[0];
+      if (director.mode === 'free' || G.phase === 'debug') focusPt.copy(controls.target);
+      else if (cb.on) focusPt.set(cb.x, 0.03, cb.z);
+      else focusPt.copy(director.look);
+      post.setFocus(camera.position.distanceTo(focusPt), dt);
+      atmos.update(G.paused ? 0 : dt);
+      post.render(dt);
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);

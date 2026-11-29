@@ -63,7 +63,7 @@
   <div class="row"><label>Speed</label>
     <button data-speed="0.5">½×</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
   </div>
-  <div class="row"><button id="pause">Pause</button><button id="audience" title="Show or hide the spectators">Audience off</button></div>
+  <div class="row"><button id="pause">Pause</button><button id="audience" class="on" title="Audience: realistic 3D people, crowd photo, or off">Audience: 3D</button><button id="effects" class="on" title="Depth of field, bloom, haze and film look">Effects on</button></div>
   <div class="row"><button id="sound">Sound off</button><label>Layers</label>
     <button data-layer="crowd" title="Arena murmur and applause">Crowd</button><button data-layer="roll" title="Balls rolling on the cloth">Roll</button><button data-layer="referee" title="Spoken referee calls">Referee</button>
   </div>
@@ -78,7 +78,7 @@
 <div id="think"></div>
 <div id="banner"></div>
 <div id="soundHint">Click anywhere to start the sound</div>
-<div id="help">C camera · Space pause · 1–4 speed · A audience · Free cam: drag to orbit, scroll to zoom · Sound needs the page served over http · <a href="sounds/CREDITS.md" target="_blank" style="color:inherit">sound credits</a></div>
+<div id="help">C camera · Space pause · 1–4 speed · A audience · E effects · Free cam: drag to orbit, scroll to zoom · Sound needs the page served over http · <a href="sounds/CREDITS.md" target="_blank" style="color:inherit">sound credits</a></div>
 
 <script src="js/config.js"></script>
 <script src="js/physics.js"></script>
@@ -88,8 +88,11 @@
 <script src="js/hands.js"></script>
 <script src="js/scene.js"></script>
 <script src="js/crowd.js"></script>
+<script src="js/people.js"></script>
 <script src="js/director.js"></script>
 <script src="js/sound.js"></script>
+<script src="js/atmosphere.js"></script>
+<script src="js/post.js"></script>
 <script src="js/main.js"></script>
 <script type="importmap">
   { "imports": {
@@ -100,8 +103,15 @@
   import * as THREE from 'three';
   import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
   import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+  import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+  import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+  import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+  import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+  import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+  import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+  import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
   window.THREE = THREE;
-  Snooker.main({ OrbitControls, RoomEnvironment });
+  Snooker.main({ OrbitControls, RoomEnvironment, EffectComposer, RenderPass, BokehPass, UnrealBloomPass, ShaderPass, OutputPass, FBXLoader });
 </script>
 </body>
 </html>

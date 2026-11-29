@@ -600,6 +600,77 @@
       };
     });
 
+
+    // ---------- photo audience: real crowd photos laid along the tiers ----------
+    // Each stand gets a panel at head height over the seats, sloping with the rows, showing a
+    // crowd photo mirror-tiled along its length. Unlit (the photo carries its own light), darkened
+    // to sit below the table, and softened by the fog and depth of field.
+    const photoGroup = new THREE.Group();
+    photoGroup.visible = false;
+    group.add(photoGroup);
+    // Each photo is cropped to its band of densely packed, distant rows and repeated in BANDS
+    // strips up the stand at its true aspect ratio, so heads come out at life size.
+    const BANDS = 3;
+    const PHOTOS = {
+      dense: { url: 'textures/crowd-dense.jpg', top: 0.18, bottom: 0.55 },
+    };
+    const panels = [];
+    for (const st of STANDS) {
+      const kind = 'dense';
+      const n = st.axis === 'x' ? new THREE.Vector3(0, 0, st.sign) : new THREE.Vector3(st.sign, 0, 0);
+      let along = st.axis === 'x' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+      const d0 = st.dist + 0.12;
+      const h0 = floorY + 0.8;
+      const d1 = st.dist + ROWS * DEPTH;
+      const h1 = floorY + BASE + (ROWS - 1) * RISE + 1.55;
+      const slope = n.clone().multiplyScalar(d1 - d0).add(new THREE.Vector3(0, h1 - h0, 0));
+      const height = slope.length();
+      slope.normalize();
+      let nrm = new THREE.Vector3().crossVectors(along, slope);
+      if (nrm.dot(n) > 0) { along = along.negate(); nrm = new THREE.Vector3().crossVectors(along, slope); } // face the table
+      const W = 2 * st.half + 0.8;
+      const mat = new THREE.MeshBasicMaterial({ color: 0x8c8078 });
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(W, height), mat);
+      panel.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, slope, nrm));
+      panel.position.copy(n).multiplyScalar((d0 + d1) / 2).add(new THREE.Vector3(0, (h0 + h1) / 2, 0));
+      photoGroup.add(panel);
+      panels.push({ kind, mat, W, height, shift: panels.length * 0.37 }); // a different slice per stand
+    }
+    const loader = new THREE.TextureLoader();
+    for (const [kind, ph] of Object.entries(PHOTOS)) {
+      loader.load(ph.url, (tex) => {
+        // stack BANDS copies of the crowd band, each slid sideways by a different amount, so the
+        // joins between repeats never line up (and nothing is mirrored)
+        const img = tex.image;
+        const bh = Math.round(img.height * (ph.bottom - ph.top));
+        const sy = img.height * ph.top;
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = bh * BANDS;
+        const g = c.getContext('2d');
+        for (let k = 0; k < BANDS; k++) {
+          const shift = Math.round(((k * 0.41) % 1) * img.width);
+          const y = (BANDS - 1 - k) * bh;
+          g.drawImage(img, 0, sy, img.width, bh, -shift, y, img.width, bh);
+          g.drawImage(img, 0, sy, img.width, bh, img.width - shift, y, img.width, bh);
+        }
+        const strip = new THREE.CanvasTexture(c);
+        strip.colorSpace = THREE.SRGBColorSpace;
+        strip.wrapS = THREE.RepeatWrapping;
+        strip.anisotropy = 8;
+        const aspect = c.width / bh; // one band's aspect ratio
+        for (const pn of panels) {
+          if (pn.kind !== kind) continue;
+          const t = strip.clone();
+          t.needsUpdate = true;
+          t.repeat.set(pn.W / ((pn.height / BANDS) * aspect), 1);
+          t.offset.set(pn.shift, 0);
+          pn.mat.map = t;
+          pn.mat.needsUpdate = true;
+        }
+      });
+    }
+
     // ---------- lighting rig and house lights ----------
     const rigY = floorY + 6.2;
     const RX = 5.3;
@@ -619,10 +690,13 @@
     lensGeo.translate(0, 0, 0.171);
     const cans = new THREE.InstancedMesh(canGeo, new THREE.MeshStandardMaterial({ color: 0x111215, roughness: 0.4, metalness: 0.6 }), fixtures.length);
     const lenses = new THREE.InstancedMesh(lensGeo, new THREE.MeshBasicMaterial({ color: 0xfff1d6 }), fixtures.length);
+    const rig = []; // lamp positions and aims, for the light beams in the haze
     fixtures.forEach(([x, z], i) => {
       const pos = new THREE.Vector3(x, rigY - 0.32, z);
       const aim = i % 3 === 0 ? new THREE.Vector3(x * 1.6, floorY + 1.5, z * 1.6) : new THREE.Vector3(x * 0.15, 0, z * 0.15);
-      q.setFromUnitVectors(Z, aim.sub(pos).normalize());
+      const dir = aim.sub(pos).normalize();
+      rig.push({ pos: pos.clone().addScaledVector(dir, 0.18), dir: dir.clone() });
+      q.setFromUnitVectors(Z, dir);
       m.compose(pos, q, one);
       cans.setMatrixAt(i, m);
       lenses.setMatrixAt(i, m);
@@ -750,8 +824,11 @@
     }
 
     let visible = true;
+    let real = null; // realistic seated people (js/people.js), once loaded
+    let realGroup = null;
     function update(dt, focus) {
       time += dt;
+      if (real && mode === '3d') real.update(dt);
       if (!visible) return;
       const k = 1 - Math.exp(-dt * 3);
       let armsMoved = false;
@@ -794,6 +871,7 @@
     function applause(kind) {
       const share = kind === 'big' ? 0.97 : kind === 'polite' ? 0.75 : 0.35;
       const dur = kind === 'big' ? [8, 12] : kind === 'polite' ? [4, 7] : [2.2, 4];
+      if (real) real.applause(kind);
       for (const p of P) {
         if (Math.random() > share) continue;
         p.clapFrom = time + Math.random() * 0.45;
@@ -818,15 +896,32 @@
     // the crowd's baseline mood: 'neutral' between shots, 'tense' while a player is down on one
     function setMood(next) { crowdMood = next; }
 
-    // show or hide the spectators; the stands, hoardings and lights stay
-    function setVisible(on) {
-      visible = on;
-      for (const im of personMeshes) im.visible = on;
-      if (on) for (const p of P) p.armsDirty = true;
+    // audience style: '3d' (realistic people; the procedural spectators until those load),
+    // 'photo' (crowd photos on the tiers) or 'off'; the stands, hoardings and lights always stay
+    let mode = '3d';
+    function applyMode() {
+      if (realGroup) realGroup.visible = mode === '3d';
+      const procedural = mode === '3d' && !real;
+      if (procedural && !visible) for (const p of P) p.armsDirty = true;
+      visible = procedural;
+      for (const im of personMeshes) im.visible = procedural;
+      photoGroup.visible = mode === 'photo';
+      seatIM.visible = backIM.visible = mode !== 'photo';
+    }
+    function setMode(next) {
+      mode = next;
+      applyMode();
+    }
+    // swap the stand-in spectators for the realistic people on the same seats
+    function attachPeople(lib) {
+      realGroup = new THREE.Group();
+      group.add(realGroup);
+      real = S.People.populate(realGroup, lib, people);
+      applyMode();
     }
 
     update(0, new THREE.Vector3(0, 0, 0));
-    return { group, update, applause, react, setMood, setVisible, isVisible: () => visible, count: N };
+    return { group, update, applause, react, setMood, setMode, attachPeople, getMode: () => mode, count: N, rig };
   }
 
   S.Crowd = { build };
