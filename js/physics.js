@@ -210,7 +210,7 @@
           if (i === 0) ev.firstHit = j;
           else if (j === 0) ev.firstHit = i;
         }
-        if (ev.hits) ev.hits.push({ t: ev.time, type: 'ball', speed: Math.abs(vn) });
+        if (ev.hits) ev.hits.push({ t: ev.time, type: 'ball', speed: Math.abs(vn), x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
       }
     }
 
@@ -262,7 +262,7 @@
             b.z = qz + (dz / d2) * R;
           }
           ev.cushions++;
-          if (ev.hits) ev.hits.push({ t: ev.time, type: 'cushion', speed: -vn });
+          if (ev.hits) ev.hits.push({ t: ev.time, type: 'cushion', speed: -vn, x: b.x, z: b.z });
         }
       }
       if (Math.abs(b.x) > HX - 0.075 || Math.abs(b.z) > HZ - 0.075) {

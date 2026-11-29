@@ -12,50 +12,7 @@
       bot: { sigma: 0.0009, powerSigma: 0.035, spinSigma: 0.08, safetyAbove: 0.5 } },
   ];
 
-  // ---------- synthesized sound ----------
-  const SND = {
-    ctx: null, on: false, buf: null,
-    ensure() {
-      if (!this.ctx) {
-        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const n = this.ctx.sampleRate * 0.5;
-        this.buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
-        const d = this.buf.getChannelData(0);
-        for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
-    },
-    env(gain, dur) {
-      const g = this.ctx.createGain();
-      const t = this.ctx.currentTime;
-      g.gain.setValueAtTime(gain, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      g.connect(this.ctx.destination);
-      return g;
-    },
-    burst(freq, q, dur, gain, type = 'bandpass') {
-      const s = this.ctx.createBufferSource();
-      s.buffer = this.buf;
-      const f = this.ctx.createBiquadFilter();
-      f.type = type;
-      f.frequency.value = freq;
-      f.Q.value = q;
-      s.connect(f).connect(this.env(gain, dur));
-      s.start();
-      s.stop(this.ctx.currentTime + dur + 0.02);
-    },
-    tone(freq, dur, gain) {
-      const o = this.ctx.createOscillator();
-      o.frequency.value = freq;
-      o.connect(this.env(gain, dur));
-      o.start();
-      o.stop(this.ctx.currentTime + dur + 0.02);
-    },
-    ball(v) { if (!this.on || v < 0.04) return; const g = Math.min(1, v / 2.5) * 0.7; this.burst(3600, 1.4, 0.025, g); this.tone(2400 + Math.random() * 500, 0.04, g * 0.35); },
-    cue(v) { if (!this.on) return; this.burst(1500, 1.1, 0.035, 0.35 + v * 0.08); this.tone(650, 0.05, 0.2); },
-    cushion(v) { if (!this.on || v < 0.08) return; this.burst(240, 0.8, 0.09, Math.min(1, v / 2) * 0.6, 'lowpass'); },
-    pot() { if (!this.on) return; this.tone(95, 0.22, 0.5); this.burst(420, 0.7, 0.18, 0.3, 'lowpass'); },
-  };
+  const Sound = S.Sound;
 
   function main(addons) {
     const canvas = document.getElementById('c');
@@ -134,15 +91,41 @@
     };
     speedButtons.forEach((b) => b.addEventListener('click', () => setSpeed(Number(b.dataset.speed))));
     const pauseBtn = $('pause');
-    const togglePause = () => { G.paused = !G.paused; pauseBtn.textContent = G.paused ? 'Resume' : 'Pause'; };
+    const togglePause = () => {
+      G.paused = !G.paused;
+      pauseBtn.textContent = G.paused ? 'Resume' : 'Pause';
+      if (Sound.ready) G.paused ? Sound.ctx.suspend() : Sound.ctx.resume();
+      if ('speechSynthesis' in window) G.paused ? speechSynthesis.pause() : speechSynthesis.resume();
+    };
     pauseBtn.addEventListener('click', togglePause);
     const sndBtn = $('sound');
-    sndBtn.addEventListener('click', () => {
-      SND.ensure();
-      SND.on = !SND.on;
-      sndBtn.textContent = SND.on ? 'Sound on' : 'Sound off';
-      sndBtn.classList.toggle('on', SND.on);
+    const layerBtns = document.querySelectorAll('[data-layer]');
+    const syncSoundUi = () => {
+      sndBtn.textContent = Sound.failed ? 'Sound unavailable' : Sound.loading ? 'Loading sound…' : Sound.on ? 'Sound on' : 'Sound off';
+      sndBtn.classList.toggle('on', Sound.on && Sound.ready);
+      layerBtns.forEach((b) => {
+        b.classList.toggle('on', Sound.layers[b.dataset.layer]);
+        b.disabled = !Sound.on;
+      });
+    };
+    sndBtn.addEventListener('click', async () => {
+      if (!Sound.ready) {
+        const p = Sound.init();
+        syncSoundUi();
+        await p;
+        if (Sound.failed) { syncSoundUi(); return; }
+        Sound.setEnabled(true);
+      } else {
+        Sound.setEnabled(!Sound.on);
+      }
+      syncSoundUi();
     });
+    layerBtns.forEach((b) => b.addEventListener('click', () => {
+      Sound.setLayer(b.dataset.layer, !Sound.layers[b.dataset.layer]);
+      syncSoundUi();
+    }));
+    syncSoundUi();
+    Sound.camera = camera;
     window.addEventListener('keydown', (e) => {
       if (e.key === ' ') { togglePause(); e.preventDefault(); }
       const modes = ['tv', 'hands', 'top', 'free'];
@@ -174,6 +157,8 @@
       G.state = Rules.newFrame((G.frameNo - 1) % 2);
       banner(`Frame ${G.frameNo}<small>${PLAYERS[G.state.current].name} to break off</small>`, 2.6);
       say(`Frame ${G.frameNo}: ${PLAYERS[G.state.current].name} breaks off`, 'sys');
+      Sound.say(`${PLAYERS[G.state.current].name} to break off.`, 900);
+      G.snookersCalled = [false, false];
       G.phase = 'intro';
       G.timer = 2.4;
     }
@@ -193,13 +178,17 @@
       G.ev = null;
       G.hitIdx = 0;
       G.rolling = false;
-      G.anim = new S.Director.ShotAnim(pl, G.balls[0], res.shot, () => {
+      const cb = G.balls[0];
+      G.anim = new S.Director.ShotAnim(pl, cb, res.shot, () => {
         G.ev = P.newEvents(true);
         P.strike(G.balls, res.shot);
         G.rolling = true;
         G.acc = 0;
-        SND.cue(res.shot.speed);
-      }, G.balls);
+        Sound.cueHit(res.shot.speed, cb.x, cb.z);
+      }, G.balls, {
+        chalk: Math.random() < 0.45,
+        onChalk: (tip) => Sound.chalk(tip.x, tip.z),
+      });
       G.phase = 'shot';
     }
 
@@ -212,14 +201,24 @@
       const j = Rules.judge(st, G.balls, G.ev);
       const onBefore = st.on;
       const wasBreak = st.breakOff;
+      const brkBefore = st.brk;
       const res = Rules.apply(st, G.balls, j);
       G.potAnims.clear();
       if (j.foul) {
         say(`Foul by ${name}: ${j.reasons.join(', ')}. ${j.penalty} to ${other}`, 'foul');
         banner(`Foul<small>${j.penalty} points to ${other}</small>`, 1.8);
+        Sound.foulCall(j.penalty);
       } else if (j.points > 0) {
         const what = j.legalPots.map(KIND_LABEL).join(' + ');
         say(`${name} pots the ${what} (+${j.points}) · break ${st.brk}`, 'pot');
+        if (brkBefore < 100 && st.brk >= 100) {
+          say(`Century break for ${name}!`, 'sys');
+          Sound.applause('big');
+        } else if (brkBefore < 50 && st.brk >= 50) {
+          Sound.applause('polite');
+        } else if (G.plan && G.plan.kind === 'pot' && G.plan.prob > 0 && G.plan.prob < 0.5) {
+          Sound.applause('small'); // a difficult pot
+        }
       } else if (wasBreak) {
         say(`${name} breaks off`, 'safe');
       } else if (G.plan && G.plan.kind === 'pot' && G.plan.prob > 0) {
@@ -227,7 +226,9 @@
       } else {
         say(`${name} plays safe`, 'safe');
       }
+      if (!res.cont && !res.frameOver && brkBefore >= 30) Sound.applause('polite');
       if (res.respotBlack) {
+        Sound.say('Re-spotted black.', 400);
         banner('Scores level<small>Re-spotted black</small>', 2.5);
         say('Scores level — the black is re-spotted', 'sys');
       }
@@ -238,9 +239,17 @@
         say(`${PLAYERS[w].name} takes frame ${G.frameNo} ${st.scores[w]}–${st.scores[1 - w]}`, 'sys');
         G.phase = 'frameEnd';
         G.timer = 5.5;
+        Sound.applause('big');
+        setTimeout(() => Sound.cueDown(), 1400);
       } else {
         G.phase = 'between';
         G.timer = 0.45;
+        const cur = st.current;
+        if (!G.snookersCalled[cur] && st.scores[1 - cur] - st.scores[cur] > Rules.pointsRemaining(st, G.balls)) {
+          G.snookersCalled[cur] = true;
+          Sound.say('Snookers required.', 700);
+          say(`${PLAYERS[cur].name} needs snookers`, 'sys');
+        }
       }
     }
 
@@ -284,10 +293,11 @@
       const hits = G.ev.hits;
       for (; G.hitIdx < hits.length; G.hitIdx++) {
         const h = hits[G.hitIdx];
-        if (h.type === 'ball') SND.ball(h.speed);
-        else if (h.type === 'cushion') SND.cushion(h.speed);
+        if (h.type === 'ball') Sound.ballHit(h.speed, h.x, h.z);
+        else if (h.type === 'cushion') Sound.cushion(h.speed, h.x, h.z);
         else if (h.type === 'pot') {
-          SND.pot();
+          const pk = P.TABLE.pockets[h.pocket];
+          Sound.pocket(pk.holeX, pk.holeZ);
           const b = G.balls[h.id];
           G.potAnims.set(h.id, { t: 0, x: b.x, z: b.z, pocket: h.pocket });
         }
@@ -330,6 +340,8 @@
       const anim = G.phase === 'shot' ? G.anim : null;
       const rollingView = anim && (anim.impacted || G.rolling) && anim.phase !== 'follow';
       director.update(dtReal, anim, rollingView, G.playerSide || 1);
+      Sound.updateRoll(G.balls);
+      Sound.crowdMood(G.phase === 'shot' && G.anim && G.anim.phase !== 'retreat' ? 'hush' : 'chatter');
       updateHud();
     }
 

@@ -17,7 +17,25 @@ but only the local-server route has been tested. three.js loads from the jsDeliv
 need an internet connection.
 
 Controls: `C` cycles the camera (TV / Hands / Top / Free), `Space` pauses, `1`–`4`
-set the speed (½×, 1×, 2×, 4×). Sound is off until you click **Sound**.
+set the speed (½×, 1×, 2×, 4×).
+
+## Sound
+
+Sound is off until you click **Sound**, because browsers only start audio after a click.
+It needs the page served over http, since the recordings are fetched from `sounds/`.
+
+Real recordings (credited in [`sounds/CREDITS.md`](sounds/CREDITS.md)) cover the cue strike,
+ball-on-ball clicks, pocket drops, chalking and the crowd. Each impact picks a variant and
+sets its loudness, brightness and stereo position from impact speed and camera position.
+Three layers can be switched separately, and your choices are remembered:
+
+- **Crowd**: arena murmur that hushes when a player gets down on a shot, plus applause for
+  difficult pots, 50 and 100 breaks, good breaks ending, and frame wins.
+- **Roll**: the sound of balls rolling on the cloth, following the speed of moving balls.
+- **Referee**: spoken calls via the browser's speech synthesis ("Foul. Four.", "Vega to
+  break off.", "Snookers required.", "Re-spotted black."). It prefers a British English voice.
+
+Before roughly half the shots, the free hand chalks the cue tip, with the chalking sound.
 
 ## How it works
 
@@ -29,9 +47,10 @@ set the speed (½×, 1×, 2×, 4×). Sound is off until you click **Sound**.
 | `js/bot.js` | Finds pots geometrically (ghost ball, clear paths, pocket angle), estimates pot chance from aim error, then simulates power/spin variants and keeps the one that leaves the best next shot. Falls back to simulated safeties and snooker escapes. |
 | `js/hands-model.js` | Builds the hand as a signed-distance sculpture (phalanges, metacarpals, thenar/hypothenar pads, finger pads, webbing). It is meshed with surface nets, skinned to a 16-bone skeleton, and given vertex colours for palms, knuckles and creases. |
 | `js/hands.js` | Skinned hands, conforming fingernails, poses (bridge, high bridge, grip), and solvers that seat the cue in the thumb/knuckle groove and wrap the fingers round the butt. |
-| `js/director.js` | Choreographs each shot: approach, feathering, backswing, pause, strike, follow-through, staying down. Picks a bridge spot (cloth, rail, or high bridge over a ball) that keeps the hand and cue clear of other balls. Also runs the camera. |
+| `js/director.js` | Choreographs each shot: optional chalking, approach, feathering, backswing, pause, strike, follow-through, staying down. Picks a bridge spot (cloth, rail, or high bridge over a ball) that keeps the hand and cue clear of other balls. Also runs the camera. |
 | `js/scene.js` | Table with real pocket cut-outs, cloth markings, cushions, rails, lights, balls and cues. |
-| `js/main.js` | Game loop, UI, synthesized sound. |
+| `js/sound.js` | Sample-based sound engine: sprites, stereo placement, limiter, crowd and roll beds, referee voice. |
+| `js/main.js` | Game loop, UI, and the hooks that trigger sounds, applause and referee calls. |
 
 Debug views: `index.html?debug=vega` or `?debug=orion` freezes a shot at address with a free
 camera (`&focus=grip` frames the cue hand).

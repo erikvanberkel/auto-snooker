@@ -63,7 +63,7 @@
 
   class ShotAnim {
     // player: { bridgeHand, gripHand, cue }; cueBall: {x,z}; shot: {dirX,dirZ,speed,spin}
-    constructor(player, cueBall, shot, onImpact, balls = []) {
+    constructor(player, cueBall, shot, onImpact, balls = [], opts = {}) {
       this.p = player;
       this.shot = shot;
       this.onImpact = onImpact;
@@ -115,9 +115,16 @@
       this.follow = 0.05 + 0.17 * sp;
       this.vImp = Math.max(0.15, shot.speed / 1.42);
       const feathers = 2 + Math.floor(Math.random() * 3);
+      this.chalking = !!opts.chalk;
+      this.onChalk = opts.onChalk || (() => {});
+      this.chalkSounded = false;
       const T = [];
       let t = 0;
       const seg = (name, dur, data = {}) => { T.push({ name, t0: t, dur, ...data }); t += dur; };
+      if (this.chalking) {
+        seg('gripin', 0.6);
+        seg('chalk', 2.0);
+      }
       seg('approach', 1.4);
       seg('settle', 0.35);
       for (let i = 0; i < feathers; i++) {
@@ -137,34 +144,43 @@
       this._pose = new Float32Array(48);
     }
 
-    // stroke offset of the cue along its axis (m, + towards the ball) and hand presence
+    // x: stroke offset along the cue (m, + towards the ball); lift: 1 = cue raised and pulled back;
+    // cueOp / bridgeOp: visibility of the cue hand + cue and of the other hand; chalk: 0..1 or -1
     sample(t) {
-      let x = 0;
-      let presence = 1;
-      let phase = 'retreat';
+      const st = { x: 0, lift: 0, cueOp: 1, bridgeOp: 1, chalk: -1, phase: 'retreat' };
       for (const s of this.timeline) {
         if (t < s.t0 || t > s.t0 + s.dur) continue;
         const u = (t - s.t0) / s.dur;
-        phase = s.name;
+        st.phase = s.name;
         switch (s.name) {
-          case 'approach': presence = ease(u); break;
-          case 'feather': x = (-s.amp * (1 - Math.cos(2 * Math.PI * u))) / 2; break;
-          case 'backswing': x = -this.back * ease(u); break;
-          case 'pause': x = -this.back; break;
+          case 'gripin': st.lift = 1; st.cueOp = ease(u); st.bridgeOp = 0; break;
+          case 'chalk': st.lift = 1; st.chalk = u; break;
+          case 'approach':
+            st.lift = 1 - ease(u);
+            st.bridgeOp = ease(u);
+            st.cueOp = this.chalking ? 1 : ease(u);
+            break;
+          case 'feather': st.x = (-s.amp * (1 - Math.cos(2 * Math.PI * u))) / 2; break;
+          case 'backswing': st.x = -this.back * ease(u); break;
+          case 'pause': st.x = -this.back; break;
           case 'strike': {
             const D = this.back + this.gap;
-            x = -this.back + D * u * u;
+            st.x = -this.back + D * u * u;
             break;
           }
-          case 'follow': x = this.gap + this.follow * (2 * u - u * u); break;
-          case 'staydown': x = this.gap + this.follow; break;
-          case 'retreat': x = this.gap + this.follow * (1 - ease(u)); presence = 1 - ease(u); break;
+          case 'follow': st.x = this.gap + this.follow * (2 * u - u * u); break;
+          case 'staydown': st.x = this.gap + this.follow; break;
+          case 'retreat':
+            st.x = this.gap + this.follow * (1 - ease(u));
+            st.lift = ease(u);
+            st.cueOp = st.bridgeOp = 1 - ease(u);
+            break;
           default: break;
         }
         break;
       }
-      if (t >= this.total) { presence = 0; phase = 'done'; }
-      return { x, presence, phase };
+      if (t >= this.total) { st.cueOp = st.bridgeOp = 0; st.phase = 'done'; }
+      return st;
     }
 
     update(dt) {
@@ -183,13 +199,8 @@
 
     apply(s) {
       const { bridgeHand: bh, gripHand: gh, cue } = this.p;
-      const pr = s.presence;
-      const lift = 1 - pr;
-      // bridge hand drops in from above while the fingers spread
-      bh.setPose(S.Hands.blendPose(S.Hands.POSES.relaxed, this.bridgePose, ease((pr - 0.25) / 0.75), this._pose));
-      bh.mesh.quaternion.copy(this.bridgeQuat);
-      bh.mesh.position.copy(this.bridgePos).addScaledVector(this.f, -0.16 * lift).add(new THREE.Vector3(0, 0.22 * lift, 0));
-      // cue line: lifted and pulled back while approaching
+      const lift = s.lift;
+      // cue line: raised and pulled back while the hands come in
       const dir = this.dir.clone();
       if (lift > 0) {
         const side = dir.clone().cross(UP()).normalize();
@@ -198,21 +209,56 @@
       const tip = this.tip0.clone().addScaledVector(dir, s.x - 0.5 * lift).add(new THREE.Vector3(0, 0.3 * lift, 0));
       cue.position.copy(tip);
       cue.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.clone().negate());
-      cue.visible = pr > 0.001;
+      cue.visible = s.cueOp > 0.001;
+
+      let bridgeOp = s.bridgeOp;
+      if (s.chalk >= 0) {
+        // the free hand brings the chalk to the tip and twists it on, then takes it away
+        const u = s.chalk;
+        const IN = 0.22;
+        const OUT = 0.82;
+        const away = u < IN ? 1 - ease(u / IN) : u > OUT ? ease((u - OUT) / (1 - OUT)) : 0;
+        const twist = u > IN && u < OUT ? 0.5 * Math.sin(((u - IN) / (OUT - IN)) * Math.PI * 2 * 3) : 0;
+        if (!bh._chalkC || bh._chalkPoseSet !== this) { bh.prepareChalk(); bh._chalkPoseSet = this; }
+        const side = dir.clone().cross(UP()).normalize().multiplyScalar(this.p.side || 1);
+        const at = tip.clone().addScaledVector(side, -0.14 * away).add(new THREE.Vector3(0, 0.1 * away, 0));
+        at.addScaledVector(side, 0.003 * Math.sin(u * 40));
+        bh.placeChalk(at, dir, twist);
+        bh.chalk.visible = true;
+        bridgeOp = 1 - away;
+        if (!this.chalkSounded && u >= IN) {
+          this.chalkSounded = true;
+          this.onChalk(tip);
+        }
+      } else {
+        bh.chalk.visible = false;
+        // bridge hand drops in from above while the fingers spread
+        const pr = s.bridgeOp;
+        const bl = s.phase === 'retreat' ? lift : 1 - pr;
+        bh.setPose(S.Hands.blendPose(S.Hands.POSES.relaxed, this.bridgePose, ease((pr - 0.25) / 0.75), this._pose));
+        bh.mesh.quaternion.copy(this.bridgeQuat);
+        bh.mesh.position.copy(this.bridgePos).addScaledVector(this.f, -0.16 * bl).add(new THREE.Vector3(0, 0.22 * bl, 0));
+      }
+
       // grip hand rides on the cue, wrist swinging like a pendulum, fingers loosening at the back
       const loose = clamp01(-s.x / Math.max(0.05, this.back)) * 0.7;
       gh.setPose(S.Hands.blendPose(S.Hands.POSES.grip, S.Hands.POSES.gripLoose, loose, this._pose));
       const anchor = tip.clone().addScaledVector(dir, -this.gripS);
       gh.placeGrip(anchor, dir, -s.x * 1.1, S.Scene.cueRadius(this.gripS));
-      const op = clamp01(pr * 1.6);
-      for (const hnd of [bh, gh]) {
+
+      const setOp = (hnd, op) => {
         hnd.mesh.visible = op > 0.001;
         hnd.material.opacity = op;
         hnd.nailMaterial.transparent = op < 1;
         hnd.nailMaterial.opacity = op;
-      }
+        hnd.chalkMat.transparent = hnd.chalkCupMat.transparent = op < 1;
+        hnd.chalkMat.opacity = hnd.chalkCupMat.opacity = op;
+      };
+      setOp(bh, clamp01(bridgeOp * 1.6));
+      const cop = clamp01(s.cueOp * 1.6);
+      setOp(gh, cop);
       cue.traverse((o) => {
-        if (o.material) { o.material.transparent = op < 1; o.material.opacity = op; }
+        if (o.material) { o.material.transparent = cop < 1; o.material.opacity = cop; }
       });
       this.tip = tip;
       this.anchor = anchor;

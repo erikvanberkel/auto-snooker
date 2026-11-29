@@ -38,6 +38,7 @@
   button { font: inherit; font-size: 12px; color: var(--ink); background: transparent; border: 0; padding: 6px 10px; border-radius: 5px; cursor: pointer; }
   button:hover { background: rgba(255,255,255,0.08); }
   button.on { background: rgba(233,196,106,0.2); color: var(--gold); }
+  button:disabled { opacity: 0.35; cursor: default; background: transparent; }
   .row label { font-size: 11px; opacity: 0.55; align-self: center; padding: 0 6px; text-transform: uppercase; letter-spacing: 0.08em; }
 
   #banner { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%) scale(0.96); text-align: center; font-size: 34px; font-weight: 700; letter-spacing: 0.03em; text-shadow: 0 4px 24px rgba(0,0,0,0.8); opacity: 0; transition: opacity 0.4s, transform 0.4s; pointer-events: none; }
@@ -60,7 +61,10 @@
   <div class="row"><label>Speed</label>
     <button data-speed="0.5">½×</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
   </div>
-  <div class="row"><button id="pause">Pause</button><button id="sound">Sound off</button></div>
+  <div class="row"><button id="pause">Pause</button></div>
+  <div class="row"><button id="sound">Sound off</button><label>Layers</label>
+    <button data-layer="crowd" title="Arena murmur and applause">Crowd</button><button data-layer="roll" title="Balls rolling on the cloth">Roll</button><button data-layer="referee" title="Spoken referee calls">Referee</button>
+  </div>
 </div>
 
 <div id="score">
@@ -71,7 +75,7 @@
 </div>
 <div id="think"></div>
 <div id="banner"></div>
-<div id="help">C camera · Space pause · 1–4 speed · Free cam: drag to orbit, scroll to zoom</div>
+<div id="help">C camera · Space pause · 1–4 speed · Free cam: drag to orbit, scroll to zoom · Sound needs the page served over http · <a href="sounds/CREDITS.md" target="_blank" style="color:inherit">sound credits</a></div>
 
 <script src="js/config.js"></script>
 <script src="js/physics.js"></script>
@@ -81,6 +85,7 @@
 <script src="js/hands.js"></script>
 <script src="js/scene.js"></script>
 <script src="js/director.js"></script>
+<script src="js/sound.js"></script>
 <script src="js/main.js"></script>
 <script type="importmap">
   { "imports": {

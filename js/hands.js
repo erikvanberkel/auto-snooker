@@ -35,6 +35,8 @@
       thumb: [-5, -25, 0, 0, -5],
       index: [64, 10, 10, 4], middle: [68, 2, 10, 4], ring: [68, -8, 10, 4], little: [64, -19, 10, 4],
     }),
+    // chalk cube pinched between the thumb pad and the index/middle finger pads
+    chalkHold: pose({ thumb: [54, -11, -70, -5, -15], index: [42, 2, 38, 16], middle: [46, -2, 42, 18], ring: [66, -4, 78, 36], little: [70, -8, 76, 36] }),
     grip: pose({ thumb: [40, -8, 30, 22, 18], index: [34, -2, 88, 42], middle: [28, 0, 92, 46], ring: [26, 3, 90, 44], little: [24, 7, 84, 40] }),
     gripLoose: pose({ thumb: [34, -6, 28, 16, 12], index: [28, -2, 76, 34], middle: [22, 0, 78, 36], ring: [20, 3, 74, 34], little: [16, 7, 66, 30] }),
   };
@@ -149,6 +151,18 @@
       this._e = new THREE.Euler();
       this._q = new THREE.Quaternion();
       this._m = new THREE.Matrix4();
+      // chalk cube (22 mm, with the worn cup on its working face)
+      this.chalk = new THREE.Group();
+      this.chalkMat = new THREE.MeshStandardMaterial({ color: 0x2b66b3, roughness: 0.95 });
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.021, 0.021, 0.021), this.chalkMat);
+      cube.castShadow = true;
+      this.chalkCupMat = new THREE.MeshStandardMaterial({ color: 0x1b4580, roughness: 1 });
+      const cup = new THREE.Mesh(new THREE.CircleGeometry(0.0065, 24), this.chalkCupMat);
+      cup.position.z = 0.01055;
+      this.chalk.add(cube, cup);
+      this.chalk.visible = false;
+      this.mesh.add(this.chalk);
+
       this.setPose(POSES.relaxed);
     }
 
@@ -214,6 +228,40 @@
       this.mesh.quaternion.setFromRotationMatrix(R);
       const off = C.clone().applyQuaternion(this.mesh.quaternion);
       this.mesh.position.copy(anchor).sub(off);
+    }
+
+    // Pose the pinch and work out (in mesh space) where the chalk sits and which way its cup faces.
+    prepareChalk() {
+      this.setPose(POSES.chalkHold);
+      const pi = this.local(6, [0, 1.5, -0.55]);
+      const pm = this.local(9, [0, 1.6, -0.55]);
+      const n = this.local(6, [0, 1.5, -1]).sub(this.local(6, [0, 1.5, 0]))
+        .add(this.local(9, [0, 1.6, -1]).sub(this.local(9, [0, 1.6, 0]))).normalize();
+      const C = pi.clone().add(pm).multiplyScalar(0.5).addScaledVector(n, 0.0115);
+      // the cup faces out past the fingertips
+      const face = this.local(6, [0, 2, 0]).sub(this.local(6)).add(this.local(9, [0, 2, 0]).sub(this.local(9))).normalize();
+      face.addScaledVector(n, -face.dot(n)).normalize();
+      const third = face.clone().cross(n);
+      this.chalk.position.copy(C);
+      this.chalk.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(n, third, face));
+      this._chalkC = C;
+      this._chalkFace = face;
+    }
+
+    // Hold the chalk on the cue tip: `tip` is the tip position, `dir` the cue direction (butt -> tip).
+    placeChalk(tip, dir, twist = 0) {
+      const C = this._chalkC;
+      const face = this._chalkFace;
+      const dz = new THREE.Vector3(0, 0, 1);
+      dz.addScaledVector(face, -dz.dot(face)).normalize();
+      const Lm = new THREE.Matrix4().makeBasis(face, dz, face.clone().cross(dz));
+      const b1 = dir.clone().negate();
+      const up = new THREE.Vector3(0, 1, 0);
+      up.addScaledVector(b1, -up.dot(b1)).normalize().applyAxisAngle(b1, twist);
+      const Wm = new THREE.Matrix4().makeBasis(b1, up, b1.clone().cross(up));
+      this.mesh.quaternion.setFromRotationMatrix(Wm.multiply(Lm.transpose()));
+      const centre = tip.clone().addScaledVector(dir, 0.0105);
+      this.mesh.position.copy(centre).sub(C.clone().applyQuaternion(this.mesh.quaternion));
     }
 
     // Bridge on the cloth/rail. Returns the world point the cue axis passes through.
