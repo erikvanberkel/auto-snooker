@@ -266,7 +266,13 @@
     const geo = new THREE.SphereGeometry(C.R, 48, 32);
     const mats = {};
     for (const k of Object.keys(C.BALL_COLORS)) {
-      mats[k] = new THREE.MeshPhysicalMaterial({ color: C.BALL_COLORS[k], roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.04 });
+      mats[k] = new THREE.MeshPhysicalMaterial({
+        color: C.BALL_COLORS[k], roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.04,
+        // Cast shadows from the lit (front) faces. By default three.js uses the back faces, so the
+        // shadow map holds the ball's underside; the lights' normalBias then lifts cloth points
+        // near the contact point above it and they render lit — a bright spot under every ball.
+        shadowSide: THREE.FrontSide,
+      });
     }
     return S.Physics.createBalls().map((b) => {
       const m = new THREE.Mesh(geo, mats[b.kind]);
