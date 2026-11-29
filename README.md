@@ -20,7 +20,9 @@ Controls: `C` cycles the camera (TV / Hands / Top / Free), `Space` pauses, `1`�
 set the speed (½×, 1×, 2×, 4×). `A` (or the **Audience** button) cycles the audience between
 realistic 3D people (the default), a crowd photo and off. `E` (or **Effects**) switches the
 broadcast look on or off, and `F` (or **Fun**) switches the humour on or off. These choices are
-remembered.
+remembered. `` ` `` (backtick) hides the settings (the buttons and the help line) and `H` hides
+the game info (score, commentary and banners); press either again to bring them back. Both
+together leave just the picture.
 
 ## Humour
 

@@ -50,6 +50,9 @@
   #soundHint { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); font-size: 13px; background: var(--panel); padding: 6px 14px; border-radius: 20px; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
   #soundHint.show { opacity: 0.9; }
   #help { position: fixed; right: 16px; bottom: 16px; font-size: 11px; opacity: 0.45; text-align: right; }
+  /* backtick hides the settings, H the game info: both for just the picture */
+  body.nosettings #controls, body.nosettings #help, body.nosettings #soundHint,
+  body.noinfo #score, body.noinfo #feed, body.noinfo #think, body.noinfo #banner { display: none !important; }
 </style>
 </head>
 <body>
@@ -79,7 +82,7 @@
 <div id="think"></div>
 <div id="banner"></div>
 <div id="soundHint">Click anywhere to start the sound</div>
-<div id="help">C camera · Space pause · 1–4 speed · A audience · E effects · F fun · Free cam: drag to orbit, scroll to zoom · Sound needs the page served over http · <a href="sounds/CREDITS.md" target="_blank" style="color:inherit">sound credits</a></div>
+<div id="help">C camera · Space pause · 1–4 speed · A audience · E effects · F fun · ` settings · H game info · Free cam: drag to orbit, scroll to zoom · Sound needs the page served over http · <a href="sounds/CREDITS.md" target="_blank" style="color:inherit">sound credits</a></div>
 
 <script src="js/config.js"></script>
 <script src="js/physics.js"></script>

@@ -195,6 +195,10 @@
       if (e.key === 'a') nextAudience();
       if (e.key === 'e') setEffects(!post.enabled);
       if (e.key === 'f') setFun(!humor.isEnabled());
+      // backtick hides or shows the settings (matched by the physical key too, since on
+      // US-International keyboards the backtick is a dead key); H the game info
+      if (e.code === 'Backquote' || e.key === '`') document.body.classList.toggle('nosettings');
+      if (e.key === 'h') document.body.classList.toggle('noinfo');
     });
 
     // ---------- players' hands ----------
