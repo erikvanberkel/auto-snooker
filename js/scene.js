@@ -232,7 +232,9 @@
     floor.receiveShadow = true;
     scene.add(floor);
     const walls = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 10), new THREE.MeshStandardMaterial({ color: 0x120c10, roughness: 0.95, side: THREE.BackSide }));
-    walls.position.y = FLOOR_Y + 3;
+    // keep the box's bottom face 5 cm under the floor: when the two were coplanar they
+    // z-fought and the floor flickered as the camera moved
+    walls.position.y = FLOOR_Y + 3 - 0.05;
     scene.add(walls);
 
     // canopy with three shadow-casting lamps
