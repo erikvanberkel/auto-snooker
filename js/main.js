@@ -241,6 +241,7 @@
       G.plan = res.plan;
       const pl = handsFor(G.state.current);
       G.playerSide = pl.side;
+      G.playerHands = [pl.gripHand, pl.bridgeHand];
       G.ev = null;
       G.hitIdx = 0;
       G.rolling = false;
@@ -342,6 +343,8 @@
     // ---------- per-frame updates ----------
     const tmpQ = new THREE.Quaternion();
     const crowdFocus = new THREE.Vector3();
+    const crowdLook = { ball: crowdFocus, player: new THREE.Vector3(), mix: 0 };
+    const handAt = new THREE.Vector3();
     const phoneAt = new THREE.Vector3();
     const DOWN_PHASES = new Set(['settle', 'feather', 'hold', 'address', 'backswing', 'pause', 'strike']);
     const tmpV = new THREE.Vector3();
@@ -434,12 +437,21 @@
       else camera.layers.disable(1);
       const cb = G.balls[0];
       crowdFocus.set(cb.on ? cb.x : 0, 0, cb.on ? cb.z : 0);
+      // until the cue ball is struck the player is the centre of attention (chalking, getting
+      // down, feathering), roughly between the two hands; then everyone follows the cue ball
+      crowdLook.mix = 0;
+      if (anim && !anim.impacted && G.playerHands) {
+        crowdLook.player.set(0, 0, 0);
+        for (const h of G.playerHands) crowdLook.player.add(h.bones[0].getWorldPosition(handAt));
+        crowdLook.player.multiplyScalar(0.5).y += 0.12;
+        crowdLook.mix = 1;
+      }
       // the audience concentrates while the player is down on the shot
       const down = G.phase === 'shot' && G.anim && DOWN_PHASES.has(G.anim.phase);
       view.crowd.setMood(down ? 'tense' : 'neutral');
       phoneAt.set((Math.random() - 0.5) * 8, 0, Math.random() < 0.5 ? 4.6 : -4.6);
       humor.update(G.paused ? 0 : dtReal, down, phoneAt);
-      view.crowd.update(G.paused ? 0 : dtReal, crowdFocus);
+      view.crowd.update(G.paused ? 0 : dtReal, crowdFocus, crowdLook);
       Sound.updateRoll(G.balls);
       Sound.crowdMood(G.phase === 'shot' && G.anim && G.anim.phase !== 'retreat' ? 'hush' : 'chatter');
       updateHud();

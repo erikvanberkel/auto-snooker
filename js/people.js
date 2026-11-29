@@ -1,7 +1,9 @@
 // Realistic seated audience from the Microsoft Rocketbox avatar library (MIT, see
 // models/people/CREDITS.md). Each rigged avatar is posed seated by aiming its bones, the pose
 // is baked (positions and normals) into static meshes, and every avatar is drawn as an
-// InstancedMesh across the stands. Clapping swaps between two more baked poses.
+// InstancedMesh across the stands. Clapping swaps between two more baked poses. On top of that a
+// small vertex-shader rig turns each person's head and bends their upper body: they follow the
+// player and the cue ball, breathe, shift in their seats and chat to their neighbours.
 (function () {
   const S = (globalThis.Snooker = globalThis.Snooker || {});
 
@@ -15,6 +17,49 @@
   const NO_HAIR_TEX = new Set([...Array.from({ length: 11 }, (_, i) => `Male_Adult_${i + 11}`), 'Female_Adult_16']);
   const NO_HEAD_TEX = new Set(['Female_Adult_16']);
   const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6XQyHgAAAAASUVORK5CYII=';
+
+  // Per-instance idle motion, applied to the baked pose in the character's own space:
+  // aIdle = (head yaw, head pitch, upper-body lean, upper-body sway) in radians. The head turns
+  // about the base of the skull, the upper body bends from the hips (and twists a quarter of
+  // the head's yaw); the weights fade with height so the legs and the lap stay put.
+  const IDLE_DECL = `
+attribute vec4 aIdle;
+uniform vec3 uIdlePelvis;
+uniform vec3 uIdleNeck;
+uniform vec3 uIdleHead;
+uniform vec3 uIdleFwd;
+uniform vec3 uIdleLeft;
+uniform float uIdleShoulder;
+mat3 idleRot(vec3 k, float a) {
+  float s = sin(a), c = cos(a), o = 1.0 - c;
+  return mat3(c + o * k.x * k.x, o * k.x * k.y + s * k.z, o * k.x * k.z - s * k.y,
+              o * k.x * k.y - s * k.z, c + o * k.y * k.y, o * k.y * k.z + s * k.x,
+              o * k.x * k.z + s * k.y, o * k.y * k.z - s * k.x, c + o * k.z * k.z);
+}`;
+  const IDLE_NORMAL = `
+float idSpan = uIdleNeck.y - uIdlePelvis.y;
+float idLat = abs(dot(position - uIdleHead, uIdleLeft));
+float idWH = smoothstep(uIdleNeck.y, mix(uIdleNeck.y, uIdleHead.y, 0.8), position.y)
+  * (1.0 - smoothstep(0.3 * uIdleShoulder, 0.48 * uIdleShoulder, idLat));
+float idWT = smoothstep(uIdlePelvis.y + 0.12 * idSpan, uIdleNeck.y, position.y);
+vec3 idUp = vec3(0.0, 1.0, 0.0);
+mat3 idRH = idleRot(idUp, aIdle.x * idWH) * idleRot(uIdleLeft, aIdle.y * idWH);
+mat3 idRT = idleRot(uIdleLeft, aIdle.z * idWT) * idleRot(uIdleFwd, aIdle.w * idWT) * idleRot(idUp, 0.25 * aIdle.x * idWT);
+objectNormal = idRT * (idRH * objectNormal);`;
+  const IDLE_POSITION = `
+transformed = uIdleHead + idRH * (transformed - uIdleHead);
+transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
+  function addIdleRig(mats, uniforms) {
+    for (const m of mats) {
+      m.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, uniforms);
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', `#include <common>\n${IDLE_DECL}`)
+          .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${IDLE_NORMAL}`)
+          .replace('#include <begin_vertex>', `#include <begin_vertex>\n${IDLE_POSITION}`);
+      };
+    }
+  }
 
   // aim a bone so the direction to `child` points along `dir` (model space)
   function aim(bone, child, dir) {
@@ -131,6 +176,8 @@
     sx = 1;
     aim(get('Neck'), get('Head'), V(0, 1, 0.12)); // a slight forward lean, watching the table
     root.updateMatrixWorld(true);
+    // pivots for the idle rig (the spine is the same in every pose)
+    root.userData.pivots = { neck: wp('Neck'), head: wp('Head'), shoulder: wp('L_UpperArm').distanceTo(wp('R_UpperArm')) };
     return get('Pelvis').getWorldPosition(new THREE.Vector3());
   }
 
@@ -153,7 +200,13 @@
         geo[kind] = bake(mesh);
         await new Promise((r) => requestAnimationFrame(r)); // keep the game smooth while we bake
       }
-      avatars.push({ name, geo, mats, pelvis, fwd: obj.userData.axes.fwd.clone() });
+      const { fwd, left } = obj.userData.axes;
+      const pv = obj.userData.pivots;
+      addIdleRig(mats, {
+        uIdlePelvis: { value: pelvis.clone() }, uIdleNeck: { value: pv.neck }, uIdleHead: { value: pv.head },
+        uIdleFwd: { value: fwd.clone() }, uIdleLeft: { value: left.clone() }, uIdleShoulder: { value: pv.shoulder },
+      });
+      avatars.push({ name, geo, mats, pelvis, fwd: fwd.clone(), left: left.clone(), head: pv.head });
     }
     return { avatars };
   }
@@ -164,10 +217,35 @@
     // avatars kept for fixed seats (the lads) are not reused elsewhere in the crowd
     const reserved = new Set(seats.filter((s) => s.avatarName).map((s) => s.avatarName));
     const pool = lib.avatars.map((av, i) => i).filter((i) => !reserved.has(lib.avatars[i].name));
-    const people = seats.map((s, i) => {
+    // scatter the avatars: nobody shares an outfit with anyone within two metres (the seats beside,
+    // in front, behind and diagonally), and every avatar is used about equally often
+    const uses = lib.avatars.map(() => 0);
+    const placed = [];
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const people = seats.map((s) => {
       const fixed = s.avatarName ? lib.avatars.findIndex((av) => av.name === s.avatarName) : -1;
-      const a = fixed >= 0 ? fixed : pool[Math.floor(Math.random() * pool.length)];
+      let a = fixed;
+      if (a < 0) {
+        const near = new Set();
+        for (const q of placed) if (q.pos.distanceToSquared(s.pos) < 4) near.add(q.a);
+        let cand = pool.filter((i) => !near.has(i));
+        if (!cand.length) cand = pool;
+        const least = Math.min(...cand.map((i) => uses[i]));
+        cand = cand.filter((i) => uses[i] <= least + 1);
+        a = cand[Math.floor(Math.random() * cand.length)];
+      }
+      uses[a]++;
+      placed.push({ pos: s.pos, a });
       const p = { seat: s, a, slot: per[a].length, clapFrom: 0, clapUntil: -1, rate: 3.6 + Math.random() * 2, phase: Math.random() * 6.3, state: -1 };
+      // idle motion: current and target angles, timers, and a personality
+      p.idle = {
+        yaw: 0, pitch: 0, lean: 0, sway: 0,
+        tLean: rnd(-0.03, 0.06), tSway: rnd(-0.03, 0.03),
+        glance: null, nextGlance: rnd(1, 14), nextShift: rnd(3, 15),
+        speed: rnd(2.5, 5), breath: rnd(0, 6.3), breathRate: rnd(1.2, 1.8),
+        bias: rnd(0.3, 1.2), aim: new THREE.Vector3(rnd(-0.12, 0.12), rnd(0, 0.1), rnd(-0.12, 0.12)),
+        chatty: s.lad !== undefined ? 0.75 : rnd(0.15, 0.5),
+      };
       per[a].push(p);
       return p;
     });
@@ -180,7 +258,10 @@
         group.add(im);
         return im;
       };
-      return { rest: make(av.geo.rest), clapA: make(av.geo.clapA), clapB: make(av.geo.clapB) };
+      const idle = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+      idle.setUsage(THREE.DynamicDrawUsage);
+      for (const g of [av.geo.rest, av.geo.clapA, av.geo.clapB]) g.setAttribute('aIdle', idle);
+      return { rest: make(av.geo.rest), clapA: make(av.geo.clapA), clapB: make(av.geo.clapB), idle };
     });
     const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const p of people) {
@@ -192,6 +273,9 @@
       const hip = av.pelvis.clone().multiplyScalar(sc).applyQuaternion(q);
       const at = p.seat.pos.clone().add(new THREE.Vector3(0, 0.47 + 0.1, 0)).sub(hip).addScaledVector(p.seat.fwd, -0.05);
       p.matrix = new THREE.Matrix4().compose(at, q, new THREE.Vector3(sc, sc, sc));
+      p.headW = av.head.clone().applyMatrix4(p.matrix);
+      p.fwdW = av.fwd.clone().applyQuaternion(q);
+      p.leftW = av.left.clone().applyQuaternion(q);
     }
     let time = 0;
     function show(p, state) {
@@ -205,13 +289,79 @@
       p.state = state;
     }
     for (const p of people) show(p, 0);
+
+    let mood = 'neutral';
+    const tgt = new THREE.Vector3();
+    const d = new THREE.Vector3();
+    const ease = (cur, to, k, dt) => cur + (to - cur) * (1 - Math.exp(-dt * k));
+    // look = { ball, player, mix }: mix 1 = the player is the centre of attention, 0 = the cue ball
+    function idle(p, dt, look) {
+      const I = p.idle;
+      const tense = mood === 'tense';
+      // where this person looks: somewhere between the player and the cue ball
+      tgt.copy(look.ball).lerp(look.player, Math.min(1, look.mix * I.bias)).add(I.aim);
+      d.copy(tgt).sub(p.headW);
+      const fwd = d.dot(p.fwdW);
+      const gaze = Math.max(-1.25, Math.min(1.25, Math.atan2(d.dot(p.leftW), fwd)));
+      let yawT = gaze / 1.25; // the upper body turns a quarter as much as the head
+      let pitchT = Math.max(-0.2, Math.min(0.4, 0.8 * Math.atan2(-d.y, Math.hypot(fwd, d.dot(p.leftW))) - 0.12));
+      // now and then: a word with a neighbour, or a look around the arena (never during a shot:
+      // then everyone's own countdown simply pauses, so afterwards they don't all turn at once)
+      if (tense) {
+        I.glance = null;
+        I.nextGlance += dt;
+      } else if (!I.glance && time >= I.nextGlance) {
+        const chat = Math.random() < I.chatty;
+        I.glance = {
+          chat,
+          yaw: chat ? (Math.random() < 0.5 ? -1 : 1) * rnd(0.6, 0.9) : rnd(-0.7, 0.7),
+          pitch: chat ? rnd(0, 0.08) : rnd(-0.25, 0.1),
+          until: time + (chat ? rnd(1.5, 4) : rnd(0.8, 2.2)),
+        };
+      }
+      if (I.glance) {
+        yawT = I.glance.yaw;
+        pitchT = I.glance.pitch + (I.glance.chat ? 0.05 * Math.sin(time * 4.5 + I.breath) : 0); // nodding along
+        if (time >= I.glance.until) {
+          I.glance = null;
+          I.nextGlance = time + rnd(4, 16);
+        }
+      }
+      // shifting in the seat every so often; leaning in while a player is down on a shot
+      if (time >= I.nextShift) {
+        I.tLean = rnd(-0.04, 0.07);
+        I.tSway = rnd(-0.035, 0.035);
+        I.nextShift = time + rnd(5, 18);
+      }
+      I.yaw = ease(I.yaw, yawT, I.speed, dt);
+      I.pitch = ease(I.pitch, pitchT, I.speed, dt);
+      I.lean = ease(I.lean, I.tLean + (tense ? 0.06 : 0), 0.9, dt);
+      I.sway = ease(I.sway, I.tSway, 0.7, dt);
+      const breathe = 0.012 * Math.sin(time * I.breathRate + I.breath);
+      meshes[p.a].idle.setXYZW(p.slot, I.yaw, I.pitch, I.lean + breathe, I.sway);
+    }
+
+    const still = { ball: new THREE.Vector3(), player: new THREE.Vector3(), mix: 0 };
     return {
-      update(dt) {
+      update(dt, look = still) {
         time += dt;
         for (const p of people) {
           const clapping = time >= p.clapFrom && time < p.clapUntil;
           const s = clapping ? (Math.sin((time - p.clapFrom) * p.rate * Math.PI * 2 + p.phase) > 0 ? 2 : 1) : 0;
           show(p, s);
+          idle(p, dt, look);
+        }
+        for (const m of meshes) m.idle.needsUpdate = true;
+      },
+      setMood(next) { mood = next; },
+      // after a miss or a foul, people turn to their neighbours: "did you see that?"
+      react() {
+        for (const p of people) {
+          if (Math.random() > 0.35) continue;
+          p.idle.glance = null;
+          p.idle.nextGlance = time + rnd(0.3, 1.2);
+          p.idle.chatty = Math.max(p.idle.chatty, 0.9);
+          setTimeout(() => { p.idle.chatty = p.seat.lad !== undefined ? 0.75 : rnd(0.15, 0.5); }, 4000);
         }
       },
       applause(kind) {
@@ -224,6 +374,7 @@
         }
       },
       count: people.length,
+      people,
     };
   }
 

@@ -839,9 +839,9 @@
     let visible = true;
     let real = null; // realistic seated people (js/people.js), once loaded
     let realGroup = null;
-    function update(dt, focus) {
+    function update(dt, focus, look) {
       time += dt;
-      if (real && mode === '3d') real.update(dt);
+      if (real && mode === '3d') real.update(dt, look || { ball: focus, player: focus, mix: 0 });
       if (!visible) return;
       const k = 1 - Math.exp(-dt * 3);
       let armsMoved = false;
@@ -898,6 +898,7 @@
     // a reaction to the play: 'miss' -> an "ooh", 'foul' -> a pained wince
     function react(kind) {
       const mood = kind === 'foul' ? 'pained' : 'ooh';
+      if (real) real.react(kind);
       for (const p of P) {
         if (Math.random() > 0.7) continue;
         p.mood = mood;
@@ -907,7 +908,10 @@
     }
 
     // the crowd's baseline mood: 'neutral' between shots, 'tense' while a player is down on one
-    function setMood(next) { crowdMood = next; }
+    function setMood(next) {
+      crowdMood = next;
+      if (real) real.setMood(next);
+    }
 
     // audience style: '3d' (realistic people; the procedural spectators until those load),
     // 'photo' (crowd photos on the tiers) or 'off'; the stands, hoardings and lights always stay
@@ -934,7 +938,7 @@
     }
 
     update(0, new THREE.Vector3(0, 0, 0));
-    return { group, update, applause, react, setMood, setMode, attachPeople, getMode: () => mode, count: N, rig, ladsCentre };
+    return { group, update, applause, react, setMood, setMode, attachPeople, getMode: () => mode, count: N, rig, ladsCentre, getPeople: () => real };
   }
 
   S.Crowd = { build };
