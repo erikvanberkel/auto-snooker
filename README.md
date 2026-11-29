@@ -1,4 +1,4 @@
-# Auto Snooker
+# Snooker Pro Mirage
 
 A 3D snooker match between two bots, rendered in the browser with three.js. You only
 see the players' hands: a bridge hand on the cloth and a cue hand gripping the butt.

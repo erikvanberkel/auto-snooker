@@ -46,7 +46,7 @@
     g.textBaseline = 'middle';
     g.textAlign = 'center';
     // once per half, centred, so the slogan never runs over the texture's wrap edge
-    for (const x of [512, 1536]) g.fillText('AUTO SNOOKER CHAMPIONSHIP', x, 66, 960);
+    for (const x of [512, 1536]) g.fillText('SNOOKER PRO MIRAGE CHAMPIONSHIP', x, 66, 960);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.RepeatWrapping;
