@@ -225,16 +225,17 @@
       noise(ctx, w, h, 30);
     });
     carpet.wrapS = carpet.wrapT = THREE.RepeatWrapping;
-    carpet.repeat.set(12, 12);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshStandardMaterial({ map: carpet, roughness: 1 }));
+    carpet.repeat.set(22, 22);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshStandardMaterial({ map: carpet, roughness: 1 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = FLOOR_Y;
     floor.receiveShadow = true;
     scene.add(floor);
-    const walls = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 10), new THREE.MeshStandardMaterial({ color: 0x120c10, roughness: 0.95, side: THREE.BackSide }));
+    // the arena hall, big enough for the stands on all four sides
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(30, 10, 26), new THREE.MeshStandardMaterial({ color: 0x0e0a0d, roughness: 0.95, side: THREE.BackSide }));
     // keep the box's bottom face 5 cm under the floor: when the two were coplanar they
     // z-fought and the floor flickered as the camera moved
-    walls.position.y = FLOOR_Y + 3 - 0.05;
+    walls.position.y = FLOOR_Y + 5 - 0.05;
     scene.add(walls);
 
     // canopy with three shadow-casting lamps
@@ -245,8 +246,17 @@
     glow.rotation.x = Math.PI / 2;
     glow.position.y = -0.061;
     canopy.add(glow);
+    // suspension rods up to the roof
+    const rodMat = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.4, metalness: 0.8 });
+    for (const [x, z] of [[-1.3, -0.45], [1.3, -0.45], [-1.3, 0.45], [1.3, 0.45]]) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 9), rodMat);
+      rod.position.set(x, 4.56, z);
+      canopy.add(rod);
+    }
     canopy.position.y = 1.05;
-    canopy.traverse((o) => o.layers.set(1)); // lamp housing stays out of the broadcast cameras
+    // layer 1: shown only when the camera is below the lamps (main.js), so the high broadcast
+    // and top views still see the whole table
+    canopy.traverse((o) => o.layers.set(1));
     scene.add(canopy);
     for (const x of [-1.0, 0, 1.0]) {
       const l = new THREE.SpotLight(0xfff1dc, 4.6, 0, 1.05, 0.85, 1.4);
@@ -262,6 +272,7 @@
       scene.add(l, l.target);
     }
     scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x201010, 0.25));
+    return { canopy };
   }
 
   function buildBalls(scene) {
@@ -337,12 +348,13 @@
     scene.environment = pmrem.fromScene(new addons.RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.35;
     const camera = new THREE.PerspectiveCamera(42, 1, 0.01, 60);
-    buildRoom(scene);
+    const room = buildRoom(scene);
+    const crowd = S.Crowd.build(scene, FLOOR_Y);
     const table = buildTable(scene);
     const balls = buildBalls(scene);
     const cues = [buildCue(0x150b07), buildCue(0x4a1c10)];
     cues.forEach((c) => scene.add(c));
-    return { renderer, scene, camera, table, balls, cues, RAIL_TOP, CUE_LEN, cueRadius };
+    return { renderer, scene, camera, table, balls, cues, canopy: room.canopy, crowd, RAIL_TOP, CUE_LEN, cueRadius };
   }
 
   S.Scene = { create, RAIL_TOP, CUE_LEN, cueRadius };

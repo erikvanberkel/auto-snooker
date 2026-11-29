@@ -193,6 +193,11 @@
       G.phase = 'shot';
     }
 
+    // the crowd claps (visible) and is heard (when sound is on)
+    const applaud = (kind) => {
+      Sound.applause(kind);
+      view.crowd.applause(kind);
+    };
     const KIND_LABEL = (b) => (b.kind === 'red' ? 'red' : b.kind);
     function judge() {
       const st = G.state;
@@ -214,11 +219,11 @@
         say(`${name} pots the ${what} (+${j.points}) · break ${st.brk}`, 'pot');
         if (brkBefore < 100 && st.brk >= 100) {
           say(`Century break for ${name}!`, 'sys');
-          Sound.applause('big');
+          applaud('big');
         } else if (brkBefore < 50 && st.brk >= 50) {
-          Sound.applause('polite');
+          applaud('polite');
         } else if (G.plan && G.plan.kind === 'pot' && G.plan.prob > 0 && G.plan.prob < 0.5) {
-          Sound.applause('small'); // a difficult pot
+          applaud('small'); // a difficult pot
         }
       } else if (wasBreak) {
         say(`${name} breaks off`, 'safe');
@@ -227,7 +232,7 @@
       } else {
         say(`${name} plays safe`, 'safe');
       }
-      if (!res.cont && !res.frameOver && brkBefore >= 30) Sound.applause('polite');
+      if (!res.cont && !res.frameOver && brkBefore >= 30) applaud('polite');
       if (res.respotBlack) {
         Sound.say('Re-spotted black.', 400);
         banner('Scores level<small>Re-spotted black</small>', 2.5);
@@ -240,7 +245,7 @@
         say(`${PLAYERS[w].name} takes frame ${G.frameNo} ${st.scores[w]}–${st.scores[1 - w]}`, 'sys');
         G.phase = 'frameEnd';
         G.timer = 5.5;
-        Sound.applause('big');
+        applaud('big');
         setTimeout(() => Sound.cueDown(), 1400);
       } else {
         G.phase = 'between';
@@ -256,6 +261,7 @@
 
     // ---------- per-frame updates ----------
     const tmpQ = new THREE.Quaternion();
+    const crowdFocus = new THREE.Vector3();
     const tmpV = new THREE.Vector3();
     function syncBalls(dt) {
       const pockets = P.TABLE.pockets;
@@ -341,6 +347,12 @@
       const anim = G.phase === 'shot' ? G.anim : null;
       const rollingView = anim && (anim.impacted || G.rolling) && anim.phase !== 'follow';
       director.update(dtReal, anim, rollingView, G.playerSide || 1);
+      // the lamp canopy is drawn only when the camera is below it, so high views see the table
+      if (camera.position.y < 0.93) camera.layers.enable(1);
+      else camera.layers.disable(1);
+      const cb = G.balls[0];
+      crowdFocus.set(cb.on ? cb.x : 0, 0, cb.on ? cb.z : 0);
+      view.crowd.update(G.paused ? 0 : dtReal, crowdFocus);
       Sound.updateRoll(G.balls);
       Sound.crowdMood(G.phase === 'shot' && G.anim && G.anim.phase !== 'retreat' ? 'hush' : 'chatter');
       updateHud();

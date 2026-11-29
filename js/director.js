@@ -118,6 +118,18 @@
       this.chalking = !!opts.chalk;
       this.onChalk = opts.onChalk || (() => {});
       this.chalkSounded = false;
+      if (this.chalking) {
+        // chalk away from the table: step back past the rail, tip at chest height, cue angled up
+        const outX = C.HX + C.CUSHION_W + C.RAIL_W + 0.35;
+        const outZ = C.HZ + C.CUSHION_W + C.RAIL_W + 0.35;
+        const p = new THREE.Vector3();
+        for (let d = 0.3; d < 6; d += 0.05) {
+          p.set(cueBall.x - f.x * d, 0, cueBall.z - f.z * d);
+          if (Math.abs(p.x) > outX || Math.abs(p.z) > outZ) break;
+        }
+        this.chalkTip = p.setY(0.42);
+        this.chalkDir = f.clone().multiplyScalar(Math.cos(0.96)).add(new THREE.Vector3(0, Math.sin(0.96), 0)).normalize();
+      }
       const T = [];
       let t = 0;
       const seg = (name, dur, data = {}) => { T.push({ name, t0: t, dur, ...data }); t += dur; };
@@ -147,15 +159,17 @@
     // x: stroke offset along the cue (m, + towards the ball); lift: 1 = cue raised and pulled back;
     // cueOp / bridgeOp: visibility of the cue hand + cue and of the other hand; chalk: 0..1 or -1
     sample(t) {
-      const st = { x: 0, lift: 0, cueOp: 1, bridgeOp: 1, chalk: -1, phase: 'retreat' };
+      // cp: 1 = cue held up in the chalking position off the table, 0 = on the shot line
+      const st = { x: 0, lift: 0, cueOp: 1, bridgeOp: 1, chalk: -1, cp: 0, phase: 'retreat' };
       for (const s of this.timeline) {
         if (t < s.t0 || t > s.t0 + s.dur) continue;
         const u = (t - s.t0) / s.dur;
         st.phase = s.name;
         switch (s.name) {
-          case 'gripin': st.lift = 1; st.cueOp = ease(u); st.bridgeOp = 0; break;
-          case 'chalk': st.lift = 1; st.chalk = u; break;
+          case 'gripin': st.lift = 1; st.cp = 1; st.cueOp = ease(u); st.bridgeOp = 0; break;
+          case 'chalk': st.lift = 1; st.cp = 1; st.chalk = u; break;
           case 'approach':
+            st.cp = this.chalking ? 1 - ease(Math.min(1, u / 0.75)) : 0;
             st.lift = 1 - ease(u);
             st.bridgeOp = ease(u);
             st.cueOp = this.chalking ? 1 : ease(u);
@@ -207,6 +221,12 @@
         dir.applyAxisAngle(side, 0.2 * lift).normalize();
       }
       const tip = this.tip0.clone().addScaledVector(dir, s.x - 0.5 * lift).add(new THREE.Vector3(0, 0.3 * lift, 0));
+      let gripS = this.gripS;
+      if (s.cp > 0 && this.chalkTip) {
+        tip.lerp(this.chalkTip, s.cp);
+        dir.lerp(this.chalkDir, s.cp).normalize();
+        gripS += (0.8 - gripS) * s.cp; // hand higher up the cue while chalking
+      }
       cue.position.copy(tip);
       cue.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.clone().negate());
       cue.visible = s.cueOp > 0.001;
@@ -243,8 +263,8 @@
       // grip hand rides on the cue, wrist swinging like a pendulum, fingers loosening at the back
       const loose = clamp01(-s.x / Math.max(0.05, this.back)) * 0.7;
       gh.setPose(S.Hands.blendPose(S.Hands.POSES.grip, S.Hands.POSES.gripLoose, loose, this._pose));
-      const anchor = tip.clone().addScaledVector(dir, -this.gripS);
-      gh.placeGrip(anchor, dir, -s.x * 1.1, S.Scene.cueRadius(this.gripS));
+      const anchor = tip.clone().addScaledVector(dir, -gripS);
+      gh.placeGrip(anchor, dir, -s.x * 1.1, S.Scene.cueRadius(gripS));
 
       const setOp = (hnd, op) => {
         hnd.mesh.visible = op > 0.001;
@@ -307,7 +327,12 @@
         return;
       }
       if (this.mode === 'top') this.top();
-      else if (anim && !rolling) {
+      else if (anim && anim.chalkTip && (anim.phase === 'gripin' || anim.phase === 'chalk')) {
+        // look back from the table at the player chalking
+        const side = new THREE.Vector3().crossVectors(anim.f, UP()).normalize().multiplyScalar(playerSide);
+        this.goalPos.copy(anim.chalkTip).addScaledVector(anim.f, 0.95).addScaledVector(side, -0.45).add(new THREE.Vector3(0, 0.12, 0));
+        this.goalLook.copy(anim.chalkTip).add(new THREE.Vector3(0, -0.05, 0));
+      } else if (anim && !rolling) {
         const f = anim.f;
         const side = new THREE.Vector3().crossVectors(f, UP()).normalize().multiplyScalar(playerSide);
         if (this.mode === 'tv') {

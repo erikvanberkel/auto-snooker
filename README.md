@@ -37,7 +37,8 @@ Three layers can be switched separately, and your choices are remembered:
 - **Referee**: spoken calls via the browser's speech synthesis ("Foul. Four.", "Vega to
   break off.", "Snookers required.", "Re-spotted black."). It prefers a British English voice.
 
-Before roughly half the shots, the free hand chalks the cue tip, with the chalking sound.
+Before roughly half the shots, the player steps back from the table and chalks the cue tip
+(never over the cloth), with the chalking sound.
 
 ## How it works
 
@@ -50,7 +51,8 @@ Before roughly half the shots, the free hand chalks the cue tip, with the chalki
 | `js/hands-model.js` | Builds the hand as a signed-distance sculpture (phalanges, metacarpals, thenar/hypothenar pads, finger pads, webbing). It is meshed with surface nets, skinned to a 16-bone skeleton, and given vertex colours for palms, knuckles and creases. |
 | `js/hands.js` | Skinned hands, conforming fingernails, poses (bridge, high bridge, grip), and solvers that seat the cue in the thumb/knuckle groove and wrap the fingers round the butt. |
 | `js/director.js` | Choreographs each shot: optional chalking, approach, feathering, backswing, pause, strike, follow-through, staying down. Picks a bridge spot (cloth, rail, or high bridge over a ball) that keeps the hand and cue clear of other balls. Also runs the camera. |
-| `js/scene.js` | Table with real pocket cut-outs, cloth markings, cushions, rails, lights, balls and cues. |
+| `js/scene.js` | Table with real pocket cut-outs, cloth markings, cushions, rails, the hanging lamp canopy, balls and cues. |
+| `js/crowd.js` | The arena: tiered stands on all four sides, advertising hoardings, a lighting rig, and about 380 instanced spectators who follow the cue ball with their heads and clap with the applause. |
 | `js/sound.js` | Sample-based sound engine: sprites, stereo placement, limiter, crowd and roll beds, referee voice. |
 | `js/main.js` | Game loop, UI, and the hooks that trigger sounds, applause and referee calls. |
 
