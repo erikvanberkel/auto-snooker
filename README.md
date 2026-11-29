@@ -41,7 +41,12 @@ millimetres, like a camera operator's breathing.
 
 The 3D audience uses all 40 rigged adult avatars from Microsoft's Rocketbox library (MIT, see
 [`models/people/CREDITS.md`](models/people/CREDITS.md)). Each avatar is posed seated, the pose is
-baked, and it is drawn across the stands in instanced batches. When the crowd applauds, they clap.
+baked, and it is drawn across the stands in instanced batches, scattered so that nobody sits near
+someone in the same outfit. People rest their hands in different ways: palms on the thighs, hands
+on the knees, hands clasped in the lap, arms folded, or one of each. Their heads follow the player
+until the cue ball is struck, then the cue ball. They breathe, shift in their seats, glance around
+and chat to their neighbours, and they keep still and lean in while a player is down on a shot.
+When the crowd applauds, they clap.
 Until the models have loaded, or if they can't be loaded (for example when the page is opened
 from disk), the simpler procedural spectators fill the seats instead. The crowd photo option is a
 real audience photo, credited in [`textures/CREDITS.md`](textures/CREDITS.md).
@@ -79,7 +84,7 @@ Before roughly half the shots, the player steps back from the table and chalks t
 | `js/hands.js` | Skinned hands, conforming fingernails, poses (bridge, high bridge, grip), and solvers that seat the cue in the thumb/knuckle groove and wrap the fingers round the butt. |
 | `js/director.js` | Choreographs each shot: optional chalking, approach, feathering, backswing, pause, strike, follow-through, staying down. Picks a bridge spot (cloth, rail, or high bridge over a ball) that keeps the hand and cue clear of other balls. Also runs the camera. |
 | `js/scene.js` | Table with real pocket cut-outs, cloth markings, cushions, rails, the hanging lamp canopy, balls and cues. |
-| `js/people.js` | Loads the Rocketbox avatars, poses them seated, bakes clapping poses and seats them as instanced crowds. |
+| `js/people.js` | Loads the Rocketbox avatars and poses them seated, with the arms placed by two-bone IK in several resting poses and two clapping poses (baked separately from the body). Seats them as instanced crowds, with a vertex-shader rig that turns heads and bends upper bodies for the idle motion and the look-at. |
 | `js/humor.js` | Commentator quips, the moth on the cue ball, phones going off in the crowd, the lads. |
 | `js/crowd.js` | The arena: tiered stands on all four sides, advertising hoardings, a lighting rig, and about 380 instanced spectators. They have faces whose eyes follow the ball and blink, and whose brows and mouths show concentration, an "ooh" on a miss, a wince at a foul, and smiles while applauding. Their jointed arms have hands that rest on the lap or clap. Clothing (eight garments), faces (stubble, rosy cheeks, glasses), hair and fabric are painted textures generated in code. |
 | `js/post.js` | Post-processing: depth of field, bloom and the lens/film finish. |

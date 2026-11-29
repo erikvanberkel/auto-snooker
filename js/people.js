@@ -1,9 +1,11 @@
 // Realistic seated audience from the Microsoft Rocketbox avatar library (MIT, see
-// models/people/CREDITS.md). Each rigged avatar is posed seated by aiming its bones, the pose
-// is baked (positions and normals) into static meshes, and every avatar is drawn as an
-// InstancedMesh across the stands. Clapping swaps between two more baked poses. On top of that a
-// small vertex-shader rig turns each person's head and bends their upper body: they follow the
-// player and the cue ball, breathe, shift in their seats and chat to their neighbours.
+// models/people/CREDITS.md). Each rigged avatar is posed seated by aiming its bones and the
+// pose is baked (positions and normals) into static meshes, drawn as InstancedMeshes across the
+// stands. The arms are baked separately from the rest of the body, once per arm pose: several
+// ways of resting the hands in the lap (so neighbours don't all sit alike) and two clapping
+// poses that are swapped flip-book style. On top of that a small vertex-shader rig turns each
+// person's head and bends their upper body: they follow the player and the cue ball, breathe,
+// shift in their seats and chat to their neighbours.
 (function () {
   const S = (globalThis.Snooker = globalThis.Snooker || {});
 
@@ -17,6 +19,22 @@
   const NO_HAIR_TEX = new Set([...Array.from({ length: 11 }, (_, i) => `Male_Adult_${i + 11}`), 'Female_Adult_16']);
   const NO_HEAD_TEX = new Set(['Female_Adult_16']);
   const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6XQyHgAAAAASUVORK5CYII=';
+
+  // Ways of resting the hands, per side (L, R), and how often each is chosen.
+  const RESTS = {
+    thighs: { L: 'thigh', R: 'thigh', share: 0.28 },
+    clasped: { L: 'clasp', R: 'clasp', share: 0.22 },
+    knees: { L: 'knee', R: 'knee', share: 0.14 },
+    mixedL: { L: 'thigh', R: 'knee', share: 0.11 },
+    mixedR: { L: 'knee', R: 'thigh', share: 0.11 },
+    folded: { L: 'fold', R: 'fold', share: 0.14 },
+  };
+  const REST_KINDS = Object.keys(RESTS);
+  function pickRest() {
+    let r = Math.random();
+    for (const k of REST_KINDS) if ((r -= RESTS[k].share) < 0) return k;
+    return REST_KINDS[0];
+  }
 
   // Per-instance idle motion, applied to the baked pose in the character's own space:
   // aIdle = (head yaw, head pitch, upper-body lean, upper-body sway) in radians. The head turns
@@ -61,7 +79,8 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
     }
   }
 
-  // aim a bone so the direction to `child` points along `dir` (model space)
+  // ---------- bone helpers (all in the character's model space) ----------
+  // aim a bone so the direction to `child` points along `dir`
   function aim(bone, child, dir) {
     bone.updateWorldMatrix(true, true);
     const a = bone.getWorldPosition(new THREE.Vector3());
@@ -73,10 +92,80 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
     bone.quaternion.copy(pq.invert().multiply(dq.multiply(wq)));
     bone.updateWorldMatrix(false, true);
   }
+  // turn a bone about a model-space axis through its own joint
+  function roll(bone, axis, angle) {
+    const wq = bone.getWorldQuaternion(new THREE.Quaternion());
+    const r = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+    const pq = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+    bone.quaternion.copy(pq.invert().multiply(r.multiply(wq)));
+    bone.updateWorldMatrix(false, true);
+  }
+  // signed angle from a to b about `axis` (both projected onto the plane across the axis)
+  function signedAngle(a, b, axis) {
+    const pa = a.clone().addScaledVector(axis, -a.dot(axis));
+    const pb = b.clone().addScaledVector(axis, -b.dot(axis));
+    return Math.atan2(axis.dot(pa.clone().cross(pb)), pa.dot(pb));
+  }
 
-  // CPU skinning of positions and normals into a static geometry, in the character's (Y-up)
-  // space: the FBX's Z-up-to-Y-up correction lives on the mesh's own transform, so apply it too
-  function bake(mesh) {
+  // ---------- splitting and baking ----------
+  // Split the mesh into the arms (every triangle touching a vertex skinned to an arm bone) and
+  // the rest of the body. Vertices on the seam carry no arm weight, so both parts bake them
+  // to the same place and the join stays closed in every arm pose.
+  function split(mesh) {
+    const g = mesh.geometry;
+    const armBone = mesh.skeleton.bones.map((b) => /_(UpperArm|Forearm|Hand|Finger)/.test(b.name));
+    const si = g.attributes.skinIndex;
+    const sw = g.attributes.skinWeight;
+    const nv = si.count;
+    const isArm = new Uint8Array(nv);
+    for (let i = 0; i < nv; i++) {
+      for (let k = 0; k < 4; k++) {
+        if (sw.getComponent(i, k) > 0 && armBone[si.getComponent(i, k)]) { isArm[i] = 1; break; }
+      }
+    }
+    const idx = g.index ? g.index.array : Uint32Array.from({ length: nv }, (_, i) => i);
+    const groups = g.groups.length ? g.groups : [{ start: 0, count: idx.length, materialIndex: 0 }];
+    const body = [];
+    const arms = [];
+    for (const gr of groups) {
+      const b = [];
+      const a = [];
+      for (let t = gr.start; t < gr.start + gr.count; t += 3) {
+        const tri = [idx[t], idx[t + 1], idx[t + 2]];
+        (isArm[tri[0]] || isArm[tri[1]] || isArm[tri[2]] ? a : b).push(...tri);
+      }
+      if (b.length) body.push({ m: gr.materialIndex, tris: b });
+      if (a.length) arms.push({ m: gr.materialIndex, tris: a });
+    }
+    return { body: compact(body, g), arms: compact(arms, g) };
+  }
+  function compact(list, g) {
+    const map = new Map();
+    const verts = [];
+    const index = [];
+    const groups = [];
+    for (const { m, tris } of list) {
+      const start = index.length;
+      for (const v of tris) {
+        let j = map.get(v);
+        if (j === undefined) { j = verts.length; map.set(v, j); verts.push(v); }
+        index.push(j);
+      }
+      groups.push({ start, count: tris.length, materialIndex: m });
+    }
+    const uv = new Float32Array(verts.length * 2);
+    verts.forEach((v, j) => { uv[j * 2] = g.attributes.uv.getX(v); uv[j * 2 + 1] = g.attributes.uv.getY(v); });
+    return {
+      verts,
+      groups,
+      index: new THREE.BufferAttribute(verts.length > 65535 ? new Uint32Array(index) : new Uint16Array(index), 1),
+      uv: new THREE.BufferAttribute(uv, 2), // shared by every pose of this part
+    };
+  }
+
+  // CPU skinning of one part's positions and normals into a static geometry, in the character's
+  // (Y-up) space: the FBX's Z-up-to-Y-up correction lives on the mesh's own transform, so apply it too
+  function bake(mesh, part) {
     mesh.updateWorldMatrix(true, false);
     mesh.skeleton.update();
     const toWorld = mesh.matrixWorld;
@@ -87,15 +176,16 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
     const si = g.attributes.skinIndex;
     const sw = g.attributes.skinWeight;
     const bm = mesh.skeleton.boneMatrices;
-    const out = new THREE.BufferGeometry();
-    const P = new Float32Array(pos.count * 3);
-    const N = new Float32Array(pos.count * 3);
+    const n = part.verts.length;
+    const P = new Float32Array(n * 3);
+    const N = new Float32Array(n * 3);
     const M = new THREE.Matrix4();
     const tmp = new THREE.Matrix4();
     const v = new THREE.Vector3();
-    const n = new THREE.Vector3();
+    const nn = new THREE.Vector3();
     const nm = new THREE.Matrix3();
-    for (let i = 0; i < pos.count; i++) {
+    for (let j = 0; j < n; j++) {
+      const i = part.verts[j];
       M.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
       for (let k = 0; k < 4; k++) {
         const w = sw.getComponent(i, k);
@@ -105,15 +195,16 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
       }
       M.premultiply(mesh.bindMatrixInverse).multiply(mesh.bindMatrix);
       v.fromBufferAttribute(pos, i).applyMatrix4(M).applyMatrix4(toWorld);
-      P.set([v.x, v.y, v.z], i * 3);
-      n.fromBufferAttribute(nrm, i).applyMatrix3(nm.setFromMatrix4(M)).applyMatrix3(toWorldN).normalize();
-      N.set([n.x, n.y, n.z], i * 3);
+      P[j * 3] = v.x; P[j * 3 + 1] = v.y; P[j * 3 + 2] = v.z;
+      nn.fromBufferAttribute(nrm, i).applyMatrix3(nm.setFromMatrix4(M)).applyMatrix3(toWorldN).normalize();
+      N[j * 3] = nn.x; N[j * 3 + 1] = nn.y; N[j * 3 + 2] = nn.z;
     }
+    const out = new THREE.BufferGeometry();
     out.setAttribute('position', new THREE.BufferAttribute(P, 3));
     out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-    out.setAttribute('uv', g.attributes.uv);
-    if (g.index) out.setIndex(g.index);
-    for (const gr of g.groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
+    out.setAttribute('uv', part.uv);
+    out.setIndex(part.index);
+    for (const gr of part.groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
     return out;
   }
 
@@ -139,49 +230,167 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
     });
   }
 
-  // Pose the avatar: 'rest' (hands on the lap), 'clapA' (hands apart), 'clapB' (hands together).
-  function pose(root, kind) {
+  // ---------- posing ----------
+  // the furthest the T-pose skin reaches along `dir` from `at`, among vertices within `box`
+  // (half-sizes along `side` and up) of it: how thick a body part is in front of its bone
+  function reachOf(mesh, at, dir, side, box) {
+    const pos = mesh.geometry.attributes.position;
+    const v = new THREE.Vector3();
+    let best = 0;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).sub(at);
+      if (Math.abs(v.y) > box[1] || Math.abs(v.dot(side)) > box[0]) continue;
+      best = Math.max(best, v.dot(dir));
+    }
+    return best;
+  }
+
+  // Pose the avatar seated. kind: 'clapA' (hands apart), 'clapB' (hands together), or one of
+  // REST_KINDS (hands resting). Returns the pelvis position.
+  function pose(root, kind, mesh) {
     const B = {};
     root.traverse((o) => { if (o.isBone) B[o.name] = o; });
     const get = (n) => B[`Bip01_${n}`];
     const wp = (n) => get(n).getWorldPosition(new THREE.Vector3());
-    // measure the character's own axes once, from the T-pose: forward = heel to toe, left = right hip to left hip
+    const U = new THREE.Vector3(0, 1, 0);
+    // first call, still in the T-pose: measure the character's own axes and proportions
     if (!root.userData.axes) {
       root.updateMatrixWorld(true);
       const fwd = wp('L_Toe0').sub(wp('L_Foot')).setY(0).normalize();
       const left = wp('L_Thigh').sub(wp('R_Thigh')).setY(0).normalize();
+      const bind = new Map();
+      root.traverse((o) => { if (o.isBone) bind.set(o, o.quaternion.clone()); });
+      const hinge = {};
+      const palmSign = {};
+      for (const [side, s] of [['L', 1], ['R', -1]]) {
+        // the elbow bends forward from the T-pose: remember that hinge in the upper arm's own frame
+        const flex = left.clone().multiplyScalar(s).cross(fwd);
+        hinge[side] = flex.applyQuaternion(get(`${side}_UpperArm`).getWorldQuaternion(new THREE.Quaternion()).invert());
+        palmSign[side] = 1;
+      }
       root.userData.axes = { fwd, left };
+      // how thick the chest, thigh and knee are, measured on the skin (clothes included)
+      mesh.updateWorldMatrix(true, false);
+      const chestAt = wp('Pelvis').lerp(wp('Neck'), 0.55);
+      const thighAt = wp('L_Thigh').lerp(wp('L_Calf'), 0.5);
+      const kneeAt = wp('L_Calf');
+      root.userData.rig = {
+        bind, hinge, palmSign,
+        hips: wp('L_Thigh').distanceTo(wp('R_Thigh')),
+        shoulders: wp('L_UpperArm').distanceTo(wp('R_UpperArm')),
+        chest: reachOf(mesh, chestAt, fwd, left, [5, 4]),
+        thigh: reachOf(mesh, thighAt, fwd, left, [5, 3]),
+        knee: reachOf(mesh, kneeAt, fwd, left, [5, 3]),
+      };
+      // which way the palm faces, from the finger bones (the T-pose has the palms down)
+      for (const side of ['L', 'R']) root.userData.rig.palmSign[side] = palmRaw(side).dot(U) < 0 ? 1 : -1;
     }
     const { fwd: F, left: Lft } = root.userData.axes;
-    const U = new THREE.Vector3(0, 1, 0);
+    const rig = root.userData.rig;
     // a direction in the character's frame: x = outward (to its own side), y = up, z = forward
     let sx = 1;
     const V = (x, y, z) => Lft.clone().multiplyScalar(x * sx).addScaledVector(U, y).addScaledVector(F, z);
+    function palmRaw(side) {
+      const f = wp(`${side}_Finger2`).sub(wp(`${side}_Hand`));
+      const across = wp(`${side}_Finger1`).sub(wp(`${side}_Finger4`));
+      return (side === 'L' ? f.cross(across) : across.cross(f)).normalize();
+    }
+    const palm = (side) => palmRaw(side).multiplyScalar(rig.palmSign[side]);
+
+    // legs: seated, feet tucked a little under the knees
     for (const [side, sign] of [['L', 1], ['R', -1]]) {
       sx = sign;
       aim(get(`${side}_Thigh`), get(`${side}_Calf`), V(0.12, -0.04, 1));
-      aim(get(`${side}_Calf`), get(`${side}_Foot`), V(0.04, -1, -0.08)); // feet tucked a little under the knees
+      aim(get(`${side}_Calf`), get(`${side}_Foot`), V(0.04, -1, -0.08));
       aim(get(`${side}_Foot`), get(`${side}_Toe0`), V(0, -0.25, 1));
-      if (kind === 'rest') {
-        aim(get(`${side}_UpperArm`), get(`${side}_Forearm`), V(0.12, -1, 0.25));
-        aim(get(`${side}_Forearm`), get(`${side}_Hand`), V(-0.2, -0.3, 1));
-        aim(get(`${side}_Hand`), get(`${side}_Finger2`), V(-0.2, -0.45, 1));
-      } else {
-        const together = kind === 'clapB';
-        aim(get(`${side}_UpperArm`), get(`${side}_Forearm`), V(0.28, -0.7, 0.65));
-        aim(get(`${side}_Forearm`), get(`${side}_Hand`), V(together ? -0.85 : -0.45, 0.5, together ? 0.35 : 0.7));
-        aim(get(`${side}_Hand`), get(`${side}_Finger2`), V(together ? -0.5 : -0.3, 0.75, 0.45));
-      }
     }
     sx = 1;
     aim(get('Neck'), get('Head'), V(0, 1, 0.12)); // a slight forward lean, watching the table
     root.updateMatrixWorld(true);
+
+    // place one arm so the wrist lands on `T`: two-bone IK with the elbow towards `pole` and
+    // bending about its own hinge, then the forearm and wrist turned so the palm faces `palmDir`
+    function reach(side, T, pole, fingers, palmDir, curl) {
+      const up = get(`${side}_UpperArm`);
+      const fo = get(`${side}_Forearm`);
+      const ha = get(`${side}_Hand`);
+      const chains = [1, 2, 3, 4].map((f) => [`${side}_Finger${f}`, `${side}_Finger${f}1`, `${side}_Finger${f}2`].map(get).filter(Boolean));
+      for (const b of [up, fo, ha, ...chains.flat()]) b.quaternion.copy(rig.bind.get(b));
+      up.updateWorldMatrix(true, true);
+      const Sp = up.getWorldPosition(new THREE.Vector3());
+      const a = Sp.distanceTo(fo.getWorldPosition(new THREE.Vector3()));
+      const b = fo.getWorldPosition(new THREE.Vector3()).distanceTo(ha.getWorldPosition(new THREE.Vector3()));
+      const toT = T.clone().sub(Sp);
+      const d = Math.min((a + b) * 0.995, Math.max(Math.abs(a - b) + 0.5, toT.length()));
+      const dir = toT.normalize();
+      const x = (a * a - b * b + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0, a * a - x * x));
+      const pn = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
+      const E = Sp.clone().addScaledVector(dir, x).addScaledVector(pn, h);
+      const W = Sp.clone().addScaledVector(dir, d);
+      const ua = E.clone().sub(Sp).normalize();
+      aim(up, fo, ua);
+      const want = ua.clone().cross(W.clone().sub(E)).normalize();
+      const have = rig.hinge[side].clone().applyQuaternion(up.getWorldQuaternion(new THREE.Quaternion()));
+      roll(up, ua, signedAngle(have, want, ua));
+      const fa = W.clone().sub(E).normalize();
+      aim(fo, ha, fa);
+      // pronation, shared between the elbow end and the wrist end (the rig has no twist bones)
+      const pd = palmDir.clone().normalize();
+      const turn = signedAngle(palm(side), pd, fa);
+      roll(fo, fa, turn * 0.5);
+      roll(ha, fa, turn * 0.5);
+      aim(ha, get(`${side}_Finger2`), fingers);
+      const fd = fingers.clone().normalize();
+      roll(ha, fd, Math.max(-0.5, Math.min(0.5, signedAngle(palm(side), pd, fd))));
+      // curl the fingers towards the palm, each joint a little more than the one before
+      const across = fd.clone().cross(palm(side)).normalize();
+      for (const chain of chains) chain.forEach((b, k) => roll(b, across, curl * (0.8 + 0.2 * k)));
+    }
+
+    const cm = 1; // the models are in centimetres
+    for (const [side, sign] of [['L', 1], ['R', -1]]) {
+      sx = sign;
+      if (kind === 'clapA' || kind === 'clapB') {
+        const together = kind === 'clapB';
+        aim(get(`${side}_UpperArm`), get(`${side}_Forearm`), V(0.28, -0.7, 0.65));
+        aim(get(`${side}_Forearm`), get(`${side}_Hand`), V(together ? -0.85 : -0.45, 0.5, together ? 0.35 : 0.7));
+        aim(get(`${side}_Hand`), get(`${side}_Finger2`), V(together ? -0.5 : -0.3, 0.75, 0.45));
+        continue;
+      }
+      const at = RESTS[kind][side];
+      const H = wp(`${side}_Thigh`);
+      const K = wp(`${side}_Calf`);
+      if (at === 'thigh') {
+        // palm flat on the middle of the thigh
+        reach(side, H.clone().lerp(K, 0.5).addScaledVector(U, rig.thigh + 2.5 * cm).add(V(-1 * cm, 0, 0)),
+          V(0.4, -0.3, -1), V(-0.12, -0.15, 1), V(-0.2, -1, 0), 0.12);
+      } else if (at === 'knee') {
+        // hand cupped over the knee
+        reach(side, H.clone().lerp(K, 0.8).addScaledVector(U, 0.4 * rig.thigh + 0.6 * rig.knee + 4.5 * cm),
+          V(0.5, -0.2, -0.8), V(-0.05, -0.75, 1), V(-0.15, -1, 0.2), 0.3);
+      } else if (at === 'clasp') {
+        // hands together in the lap, the left one on top
+        const mid = wp('L_Thigh').add(wp('R_Thigh')).multiplyScalar(0.5)
+          .lerp(wp('L_Calf').add(wp('R_Calf')).multiplyScalar(0.5), 0.38);
+        reach(side, mid.addScaledVector(U, rig.thigh + 3 * cm + (side === 'L' ? 2.8 * cm : 0)).add(V(5 * cm, 0, 0)),
+          V(0.7, -0.4, -0.6), V(-1, -0.25, 0.45), V(0, -1, 0), 0.35);
+      } else {
+        // arms folded across the chest, the left forearm over the right, each hand holding the
+        // other arm just above the elbow
+        const Q = wp('Pelvis').lerp(wp('Neck'), 0.55).addScaledVector(F, rig.chest + 5 * cm);
+        reach(side, Q.add(V(-0.4 * rig.shoulders, side === 'L' ? 4.5 * cm : -4.5 * cm, side === 'L' ? 2 * cm : 0)),
+          V(1, -0.8, 0.1), V(-0.3, -0.35, -1), V(0, -0.2, -1), 0.7);
+      }
+    }
+    sx = 1;
+    root.updateMatrixWorld(true);
     // pivots for the idle rig (the spine is the same in every pose)
-    root.userData.pivots = { neck: wp('Neck'), head: wp('Head'), shoulder: wp('L_UpperArm').distanceTo(wp('R_UpperArm')) };
+    root.userData.pivots = { neck: wp('Neck'), head: wp('Head'), shoulder: rig.shoulders };
     return get('Pelvis').getWorldPosition(new THREE.Vector3());
   }
 
-  // Load all avatars; resolves to { avatars: [{ name, geo: {rest, clapA, clapB}, mats, pelvis }] }
+  // Load all avatars; resolves to { avatars: [{ name, body, arms: {kind: geometry}, mats, ... }] }
   async function load(FBXLoader) {
     const mgr = new THREE.LoadingManager();
     mgr.setURLModifier((u) => (/\.tga$/i.test(u) ? BLANK : u)); // we supply our own textures
@@ -193,20 +402,22 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
       obj.traverse((o) => { if (o.isSkinnedMesh && !mesh) mesh = o; });
       if (!mesh) continue;
       const mats = materialsFor(name, Array.isArray(mesh.material) ? mesh.material : [mesh.material]);
-      const geo = {};
+      const parts = split(mesh);
+      const arms = {};
       let pelvis = null;
-      for (const kind of ['clapA', 'clapB', 'rest']) {
-        pelvis = pose(obj, kind);
-        geo[kind] = bake(mesh);
+      for (const kind of ['clapA', 'clapB', ...REST_KINDS]) {
+        pelvis = pose(obj, kind, mesh);
+        arms[kind] = bake(mesh, parts.arms);
         await new Promise((r) => requestAnimationFrame(r)); // keep the game smooth while we bake
       }
+      const body = bake(mesh, parts.body);
       const { fwd, left } = obj.userData.axes;
       const pv = obj.userData.pivots;
       addIdleRig(mats, {
         uIdlePelvis: { value: pelvis.clone() }, uIdleNeck: { value: pv.neck }, uIdleHead: { value: pv.head },
         uIdleFwd: { value: fwd.clone() }, uIdleLeft: { value: left.clone() }, uIdleShoulder: { value: pv.shoulder },
       });
-      avatars.push({ name, geo, mats, pelvis, fwd: fwd.clone(), left: left.clone(), head: pv.head });
+      avatars.push({ name, body, arms, mats, pelvis, fwd: fwd.clone(), left: left.clone(), head: pv.head });
     }
     return { avatars };
   }
@@ -236,7 +447,10 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
       }
       uses[a]++;
       placed.push({ pos: s.pos, a });
-      const p = { seat: s, a, slot: per[a].length, clapFrom: 0, clapUntil: -1, rate: 3.6 + Math.random() * 2, phase: Math.random() * 6.3, state: -1 };
+      const p = {
+        seat: s, a, slot: per[a].length, rest: pickRest(), rslot: 0,
+        clapFrom: 0, clapUntil: -1, rate: 3.6 + Math.random() * 2, phase: Math.random() * 6.3, state: -1,
+      };
       // idle motion: current and target angles, timers, and a personality
       p.idle = {
         yaw: 0, pitch: 0, lean: 0, sway: 0,
@@ -249,21 +463,54 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
       per[a].push(p);
       return p;
     });
+
+    // per avatar: the body (everyone), the arms resting (one mesh per way of resting, holding
+    // just the people who sit like that) and the arms clapping (everyone, shown only while
+    // somebody claps); the idle attribute follows each mesh's own instance order
+    const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+    const idleAttr = (n) => {
+      const at = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+      at.setUsage(THREE.DynamicDrawUsage);
+      return at;
+    };
     const meshes = lib.avatars.map((av, a) => {
-      const n = Math.max(1, per[a].length);
-      const make = (geo) => {
-        const im = new THREE.InstancedMesh(geo, av.mats, n);
+      const n = per[a].length;
+      if (!n) return null;
+      const make = (geo, count, idle) => {
+        geo.setAttribute('aIdle', idle);
+        const im = new THREE.InstancedMesh(geo, av.mats, count);
         im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         im.frustumCulled = false;
+        for (let i = 0; i < count; i++) im.setMatrixAt(i, ZERO);
         group.add(im);
         return im;
       };
-      const idle = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
-      idle.setUsage(THREE.DynamicDrawUsage);
-      for (const g of [av.geo.rest, av.geo.clapA, av.geo.clapB]) g.setAttribute('aIdle', idle);
-      return { rest: make(av.geo.rest), clapA: make(av.geo.clapA), clapB: make(av.geo.clapB), idle };
+      const idle = idleAttr(n);
+      // the clap geometries are shared by every instance of the avatar, and so is their idle attribute
+      const m = {
+        idle,
+        body: make(av.body, n, idle),
+        clapA: make(av.arms.clapA, n, idle),
+        clapB: make(av.arms.clapB, n, idle),
+        rest: {},
+        clapping: 0,
+      };
+      for (const kind of REST_KINDS) {
+        const who = per[a].filter((p) => p.rest === kind);
+        if (!who.length) continue;
+        who.forEach((p, i) => { p.rslot = i; });
+        // a resting-arms mesh needs its own geometry to carry its own idle attribute, but it
+        // shares the baked buffers (no copy)
+        const src = av.arms[kind];
+        const geo = new THREE.BufferGeometry();
+        for (const k of ['position', 'normal', 'uv']) geo.setAttribute(k, src.getAttribute(k));
+        geo.setIndex(src.index);
+        for (const gr of src.groups) geo.addGroup(gr.start, gr.count, gr.materialIndex);
+        const at = idleAttr(who.length);
+        m.rest[kind] = { im: make(geo, who.length, at), idle: at };
+      }
+      return m;
     });
-    const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const p of people) {
       const av = lib.avatars[p.a];
       const sc = 0.0094 + Math.random() * 0.001; // centimetres to metres, with a little height variety
@@ -276,16 +523,18 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
       p.headW = av.head.clone().applyMatrix4(p.matrix);
       p.fwdW = av.fwd.clone().applyQuaternion(q);
       p.leftW = av.left.clone().applyQuaternion(q);
+      meshes[p.a].body.setMatrixAt(p.slot, p.matrix);
     }
     let time = 0;
+    // which arms a person shows: 0 = resting, 1 = clapping (hands apart), 2 = clapping (together)
     function show(p, state) {
       if (p.state === state) return;
       const m = meshes[p.a];
-      const all = [m.rest, m.clapA, m.clapB];
-      all.forEach((im, k) => {
-        im.setMatrixAt(p.slot, k === state ? p.matrix : ZERO);
-        im.instanceMatrix.needsUpdate = true;
-      });
+      const rest = m.rest[p.rest].im;
+      rest.setMatrixAt(p.rslot, state === 0 ? p.matrix : ZERO);
+      m.clapA.setMatrixAt(p.slot, state === 1 ? p.matrix : ZERO);
+      m.clapB.setMatrixAt(p.slot, state === 2 ? p.matrix : ZERO);
+      rest.instanceMatrix.needsUpdate = m.clapA.instanceMatrix.needsUpdate = m.clapB.instanceMatrix.needsUpdate = true;
       p.state = state;
     }
     for (const p of people) show(p, 0);
@@ -337,21 +586,30 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
       I.pitch = ease(I.pitch, pitchT, I.speed, dt);
       I.lean = ease(I.lean, I.tLean + (tense ? 0.06 : 0), 0.9, dt);
       I.sway = ease(I.sway, I.tSway, 0.7, dt);
-      const breathe = 0.012 * Math.sin(time * I.breathRate + I.breath);
-      meshes[p.a].idle.setXYZW(p.slot, I.yaw, I.pitch, I.lean + breathe, I.sway);
+      const lean = I.lean + 0.012 * Math.sin(time * I.breathRate + I.breath); // breathing
+      const m = meshes[p.a];
+      m.idle.setXYZW(p.slot, I.yaw, I.pitch, lean, I.sway);
+      m.rest[p.rest].idle.setXYZW(p.rslot, I.yaw, I.pitch, lean, I.sway);
     }
 
     const still = { ball: new THREE.Vector3(), player: new THREE.Vector3(), mix: 0 };
     return {
       update(dt, look = still) {
         time += dt;
+        for (const m of meshes) if (m) m.clapping = 0;
         for (const p of people) {
           const clapping = time >= p.clapFrom && time < p.clapUntil;
           const s = clapping ? (Math.sin((time - p.clapFrom) * p.rate * Math.PI * 2 + p.phase) > 0 ? 2 : 1) : 0;
           show(p, s);
+          if (clapping) meshes[p.a].clapping++;
           idle(p, dt, look);
         }
-        for (const m of meshes) m.idle.needsUpdate = true;
+        for (const m of meshes) {
+          if (!m) continue;
+          m.idle.needsUpdate = true;
+          for (const k in m.rest) m.rest[k].idle.needsUpdate = true;
+          m.clapA.visible = m.clapB.visible = m.clapping > 0; // nobody clapping: don't draw those arms at all
+        }
       },
       setMood(next) { mood = next; },
       // after a miss or a foul, people turn to their neighbours: "did you see that?"
@@ -378,5 +636,5 @@ transformed = uIdlePelvis + idRT * (transformed - uIdlePelvis);`;
     };
   }
 
-  S.People = { load, populate, AVATARS };
+  S.People = { load, populate, AVATARS, RESTS };
 })();
