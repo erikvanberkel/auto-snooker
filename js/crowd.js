@@ -427,7 +427,8 @@
         for (let i = 0; i < count; i++) {
           if (i % 9 === 4) continue; // aisles
           const a = -st.half + SEAT_W * (i + 0.5);
-          const pos = along.clone().multiplyScalar(a).addScaledVector(n, front + DEPTH * 0.55);
+          // chair at the back of its step, leaving legroom so seated feet stay on the step
+          const pos = along.clone().multiplyScalar(a).addScaledVector(n, front + DEPTH * 0.77);
           pos.y = floorY + h;
           // face the table, turned a little towards its centre
           const toCentre = pos.clone().setY(0).negate().normalize();
@@ -441,7 +442,8 @@
       const uv = hoardGeo.attributes.uv;
       for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (hl / 5));
       const hoard = new THREE.Mesh(hoardGeo, hoardMat);
-      hoard.position.copy(n).multiplyScalar(st.dist - 0.02).add(new THREE.Vector3(0, floorY + 0.425, 0));
+      // boards stand on the arena floor a step in front of the first row, clear of its legs
+      hoard.position.copy(n).multiplyScalar(st.dist - 0.27).add(new THREE.Vector3(0, floorY + 0.425, 0));
       hoard.lookAt(new THREE.Vector3(0, hoard.position.y, 0));
       group.add(hoard);
     }

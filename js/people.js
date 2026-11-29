@@ -106,7 +106,7 @@
     for (const [side, sign] of [['L', 1], ['R', -1]]) {
       sx = sign;
       aim(get(`${side}_Thigh`), get(`${side}_Calf`), V(0.12, -0.04, 1));
-      aim(get(`${side}_Calf`), get(`${side}_Foot`), V(0.04, -1, 0.12));
+      aim(get(`${side}_Calf`), get(`${side}_Foot`), V(0.04, -1, -0.08)); // feet tucked a little under the knees
       aim(get(`${side}_Foot`), get(`${side}_Toe0`), V(0, -0.25, 1));
       if (kind === 'rest') {
         aim(get(`${side}_UpperArm`), get(`${side}_Forearm`), V(0.12, -1, 0.25));
